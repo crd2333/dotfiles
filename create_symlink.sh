@@ -58,6 +58,9 @@ $DOTFILES/config/pi/pi-vcc-config.json|$HOME/.pi/agent/pi-vcc-config.json|pi|
 $DOTFILES/config/pi/pi-tidy-tools.json|$HOME/.pi/agent/pi-tidy-tools.json|pi|
 $DOTFILES/config/pi/imagegen-auth.json|$HOME/.pi/agent/skills/openai-compatible-imagegen/auth.json|pi|
 $DOTFILES/config/agy/statusline.mjs|$HOME/.gemini/antigravity-cli/statusline.mjs|agy|agy;$HOME/.gemini/antigravity-cli
+$DOTFILES/config/agy/usage-lib.mjs|$HOME/.gemini/antigravity-cli/usage-lib.mjs|agy|agy;$HOME/.gemini/antigravity-cli
+$DOTFILES/config/agy/agy-stats.mjs|$HOME/.gemini/antigravity-cli/agy-stats.mjs|agy|agy;$HOME/.gemini/antigravity-cli
+$DOTFILES/config/agy/agy-stats.mjs|$HOME/.local/bin/agy-stats|agy|agy;$HOME/.gemini/antigravity-cli
 $DOTFILES/config/agy/keybindings.json|$HOME/.gemini/antigravity-cli/keybindings.json|agy|agy;$HOME/.gemini/antigravity-cli
 $DOTFILES/config/agy/skills/pi-subagent|$HOME/.gemini/config/skills/pi-subagent|agy|agy;$HOME/.gemini/antigravity-cli
 $DOTFILES/config/agy/skills/agy-session-read|$HOME/.gemini/config/skills/agy-session-read|agy|agy;$HOME/.gemini/antigravity-cli

@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
+import {
+  defaultStateDir, estimateTranscriptCost, loadUsageConfig, readSingleConversationCost,
+  recordQuotaSnapshot, selectTightestQuota,
+} from './usage-lib.mjs';
 
 const s = JSON.parse(readFileSync(0, 'utf8'));
 const home = homedir();
-const stateDir = join(home, '.gemini', 'antigravity-cli');
+const stateDir = defaultStateDir(home);
+const { config } = loadUsageConfig(stateDir);
 const cols = Number.isInteger(s.terminal_width) && s.terminal_width > 0 ? s.terminal_width : 80;
 const segmenter = new Intl.Segmenter();
 const segments = (text) => Array.from(segmenter.segment(text), ({ segment }) => segment);
@@ -50,7 +55,7 @@ async function conversationTitle(id) {
 const rate = (cached, prompt) => prompt > 0 ? `${(100 * cached / prompt).toFixed(1)}%` : '';
 const tokenCount = (value) => Number.isSafeInteger(value) && value >= 0;
 
-function conversationUsage(id) {
+function conversationUsage(id, collectSteps) {
   const names = ['transcript.jsonl', 'transcript_full.jsonl'];
   const dirs = new Set();
   if (typeof s.transcript_path === 'string' && isAbsolute(s.transcript_path) && names.includes(basename(s.transcript_path))) {
@@ -67,6 +72,7 @@ function conversationUsage(id) {
       } catch {
         continue;
       }
+      const steps = collectSteps ? [] : null;
       let prompt = 0;
       let cached = 0;
       let awaitingUsage = false;
@@ -78,6 +84,7 @@ function conversationUsage(id) {
         } catch {
           continue; // The last record may be incomplete while agy writes it.
         }
+        if (steps && step?.source === 'MODEL') steps.push(step);
         // The checkpoint has no compacted context size, and agy can still report the old percentage.
         if (step?.type === 'CHECKPOINT' && step.status === 'DONE') awaitingUsage = true;
         if (step?.source !== 'MODEL' || !tokenCount(step.input_tokens) || !tokenCount(step.cache_read_tokens)) continue;
@@ -88,14 +95,17 @@ function conversationUsage(id) {
         prompt += tokens;
         cached += step.cache_read_tokens;
       }
-      if (prompt > 0 || awaitingUsage) return { lifetime: rate(cached, prompt), awaitingUsage };
+      if (prompt > 0 || awaitingUsage) return { lifetime: rate(cached, prompt), awaitingUsage, steps };
     }
   }
-  return { lifetime: '', awaitingUsage: false };
+  return { lifetime: '', awaitingUsage: false, steps: null };
 }
 
 const id = clean(s.conversation_id);
-const { lifetime, awaitingUsage } = conversationUsage(id);
+const totalUsd = s.cost?.total_usd;
+const hasNativeCost = Number.isFinite(totalUsd) && totalUsd > 0;
+const dbCost = hasNativeCost ? null : await readSingleConversationCost(stateDir, id, config);
+const { lifetime, awaitingUsage, steps } = conversationUsage(id, !hasNativeCost && !dbCost);
 const window = s.context_window;
 const pct = awaitingUsage ? undefined : window?.used_percentage;
 const used = awaitingUsage ? '~' : Number.isFinite(pct) ? `${pct.toFixed(1)}%` : '';
@@ -105,10 +115,15 @@ const context = window?.context_window_size > 0 && used
 const { input_tokens: input, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite = 0 } = window?.current_usage ?? {};
 const latest = [input, cacheRead, cacheWrite].every(tokenCount) ? rate(cacheRead, input + cacheRead + cacheWrite) : '';
 const cache = [latest, lifetime && `Σ${lifetime}`].filter(Boolean).join('/');
-const totalUsd = s.cost?.total_usd;
-const cost = Number.isFinite(totalUsd) && totalUsd > 0
+const localUsd = dbCost?.usd ?? (steps ? estimateTranscriptCost(steps, s.model?.display_name || s.model?.id, config).usd : 0);
+const cost = hasNativeCost
   ? `${s.cost.estimated ? '~' : ''}$${totalUsd.toFixed(3)}`
-  : '';
+  : localUsd > 0 ? `~$${localUsd.toFixed(3)}` : '';
+const { AGY_STATUSLINE_QUOTA_MODE, AGY_STATUSLINE_NO_SNAPSHOT } = process.env;
+const quota = selectTightestQuota(s.quota, s.model, config, { mode: AGY_STATUSLINE_QUOTA_MODE });
+const recordSnapshots = AGY_STATUSLINE_NO_SNAPSHOT === undefined
+  ? config.statusline.recordSnapshots : AGY_STATUSLINE_NO_SNAPSHOT !== '1';
+if (s.quota && recordSnapshots) recordQuotaSnapshot(stateDir, s, Date.now(), config);
 const cwd = clean(s.workspace?.current_dir || s.cwd);
 const dir = cwd === home || cwd.startsWith(home + sep) ? `~${cwd.slice(home.length)}` : cwd;
 const title = await conversationTitle(id);
@@ -119,15 +134,15 @@ const left = [];
 const right = [];
 const remaining = (l = left, r = right) => cols - width(plain(l)) - width(plain(r)) - (l.length && r.length ? 2 : 0);
 
-// Reserve the ID first, then insert usage and cost ahead of it.
+// Reserve context and the ID first, then insert optional stats ahead of the ID.
 const contextItem = [context, pct >= 90 ? '91' : pct >= 70 ? '33' : '90'];
 if (context && remaining([contextItem]) >= 0) left.push(contextItem);
 const idItem = [id, '90'];
 if (id && remaining([...left, idItem]) >= 0) left.push(idItem);
-function appendStat(value) {
+function appendStat(value, color = '90') {
   if (!value) return false;
   const index = left.indexOf(idItem);
-  const item = [value, '90'];
+  const item = [value, color];
   if (remaining([...left, item]) < 0) return false;
   left.splice(index < 0 ? left.length : index, 0, item);
   return true;
@@ -142,6 +157,7 @@ const modelText = clip(model, remaining() - (left.length ? 2 : 0));
 if (modelText && modelText !== '…') right.push([modelText, '96']);
 if (effort && remaining(left, [...right, [effort, '90']]) >= 0) right.push([effort, '90']);
 appendStat(cost);
+if (quota) appendStat(quota.text, quota.color);
 
 for (const text of [title, dir]) {
   const separator = left.length ? width(dot) : right.length ? 2 : 0;

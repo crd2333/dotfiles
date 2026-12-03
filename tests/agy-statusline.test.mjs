@@ -1,16 +1,28 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
-import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
+import test, { after } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const script = fileURLToPath(new URL('../config/agy/statusline.mjs', import.meta.url));
 const id = '12345678-1234-1234-1234-123456789abc';
 const usage = { input_tokens: 2135, output_tokens: 6, cache_read_input_tokens: 12270, cache_creation_input_tokens: 0 };
 
-function render(current_usage, terminal_width = 80, { home, ...fields } = {}) {
+const emptyHome = mkdtempSync(join(tmpdir(), 'agy-statusline-'));
+after(() => rmSync(emptyHome, { recursive: true, force: true }));
+
+function tempHome(t) {
+  const home = mkdtempSync(join(tmpdir(), 'agy-statusline-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+const stateDir = (home) => join(home, '.gemini', 'antigravity-cli');
+
+function render(current_usage, terminal_width = 80, { home = emptyHome, ansi = false, env = {}, ...fields } = {}) {
   const input = JSON.stringify({
     terminal_width,
     conversation_id: id,
@@ -19,9 +31,13 @@ function render(current_usage, terminal_width = 80, { home, ...fields } = {}) {
     model: { display_name: 'Gemini 4 Neon (High)', effort: 'high' },
     ...fields,
   });
-  const env = home ? { ...process.env, HOME: home, USERPROFILE: home } : process.env;
-  return execFileSync(process.execPath, [script], { input, encoding: 'utf8', env })
-    .replace(/\x1b\[[0-9;]*m/g, '').trimEnd();
+  const environment = { ...process.env, HOME: home, USERPROFILE: home };
+  delete environment.AGY_STATUSLINE_QUOTA_MODE;
+  delete environment.AGY_STATUSLINE_NO_SNAPSHOT;
+  const result = execFileSync(process.execPath, [script], {
+    input, encoding: 'utf8', env: { ...environment, ...env },
+  }).trimEnd();
+  return ansi ? result : result.replace(/\x1b\[[0-9;]*m/g, '');
 }
 
 test('shows the latest prompt cache hit rate and counts cache writes as input', () => {
@@ -33,15 +49,15 @@ test('shows the latest prompt cache hit rate and counts cache writes as input', 
   assert.doesNotMatch(render(null), /CH/);
 });
 
-test('keeps context and the full session ID ahead of cache stats', () => {
+test('keeps context and the full session ID ahead of optional stats', () => {
   const essentials = `1.9%/1M · ${id}`;
-  assert.equal(render(usage, essentials.length), essentials);
+  const fields = { cost: { total_usd: 0.031 }, quota: { 'gemini-weekly': { remaining_fraction: 0.2 } }, env: { AGY_STATUSLINE_NO_SNAPSHOT: '1' } };
+  assert.equal(render(usage, essentials.length, fields), essentials);
 });
 
 test('weights cache usage from one native log and displays fields in the requested order', (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'agy-statusline-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
-  const logs = join(home, '.gemini', 'antigravity-cli', 'brain', id, '.system_generated', 'logs');
+  const home = tempHome(t);
+  const logs = join(stateDir(home), 'brain', id, '.system_generated', 'logs');
   mkdirSync(logs, { recursive: true });
   const step = (input_tokens, cache_read_tokens, extra = {}) => JSON.stringify({ source: 'MODEL', input_tokens, cache_read_tokens, ...extra });
   const full = join(logs, 'transcript_full.jsonl');
@@ -53,12 +69,11 @@ test('weights cache usage from one native log and displays fields in the request
   const rendered = render(usage, 150, { ...fields, transcript_path: full, cost: { total_usd: 0.031, estimated: true } });
   assert.ok(rendered.startsWith(`~${sep}project · Cache audit · 1.9%/1M · CH85.2%/Σ15.8% · ~$0.031 · ${id}`), rendered);
   assert.match(rendered, /Gemini 4 Neon · high$/);
-  assert.doesNotMatch(render(usage, 150, fields), /\$/);
+  assert.match(render(usage, 150, fields), /CH85\.2%\/Σ15\.8% · ~\$0\.031/);
 });
 
 test('shows an unknown percentage until a model reports usage after compaction', (t) => {
-  const home = mkdtempSync(join(tmpdir(), 'agy-statusline-'));
-  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const home = tempHome(t);
   const transcript = join(home, 'transcript.jsonl');
   const before = { source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 15000, cache_read_tokens: 450000 };
   const checkpoint = { source: 'SYSTEM', type: 'CHECKPOINT', input_tokens: 465000, cache_read_tokens: 0, output_tokens: 3772 };
@@ -75,4 +90,119 @@ test('shows an unknown percentage until a model reports usage after compaction',
   write(before, done, { ...before, input_tokens: 20000, cache_read_tokens: 0 });
   const updated = { ...fields, context_window: { ...fields.context_window, used_percentage: 4.0 } };
   assert.match(render(null, 120, updated), /^4\.0%\/512K · CHΣ92\.8%/);
+});
+
+test('prefers native USD or the DB over the transcript and refreshes on WAL and config changes', (t) => {
+  const home = tempHome(t);
+  const state = stateDir(home);
+  const conversations = join(state, 'conversations');
+  mkdirSync(conversations, { recursive: true });
+  using db = new DatabaseSync(join(conversations, `${id}.db`));
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE steps (idx INTEGER PRIMARY KEY, metadata BLOB);');
+  // Step field 9: Neon model ID 1532, 10,000 input tokens, 64 output tokens.
+  const step = Buffer.from('4a0808fc0b10904e1840', 'hex');
+  const insert = db.prepare('INSERT INTO steps (metadata) VALUES (?)');
+  insert.run(step);
+
+  const transcript = join(home, 'transcript.jsonl');
+  writeFileSync(transcript, JSON.stringify({ source: 'MODEL', input_tokens: 100_000, cache_read_tokens: 0 }));
+  const fields = { home, transcript_path: transcript };
+  assert.match(render(usage, 150, { ...fields, cost: { total_usd: 0.55 } }), / · \$0\.550 · /);
+  const cache = join(state, '.agy-statusline-cost-cache.json');
+  assert.throws(() => statSync(cache), { code: 'ENOENT' });
+  assert.match(render(usage, 150, { ...fields, cost: { total_usd: 0 } }), / · ~\$0\.031 · /);
+
+  const override = join(state, 'usage-config.json');
+  const pricing = { 'gemini-4-neon': { input: 6, output: 30, inputGt: 12 } };
+  const configure = (extra) => writeFileSync(override, JSON.stringify({ pricing, ...extra }));
+  configure();
+  assert.match(render(usage, 150, fields), / · ~\$0\.062 · /);
+  const cached = statSync(cache, { bigint: true });
+  assert.match(render(usage, 150, fields), / · ~\$0\.062 · /);
+  assert.equal(statSync(cache, { bigint: true }).ino, cached.ino);
+
+  configure({ contextTierThreshold: 9999 });
+  assert.match(render(usage, 150, fields), / · ~\$0\.122 · /);
+  configure({ contextTierThreshold: 9999, modelAliases: { model_placeholder_m532: 'gemini-4-hydrogen' } });
+  assert.match(render(usage, 150, fields), / · ~\$0\.015 · /);
+
+  insert.run(step);
+  writeFileSync(transcript, JSON.stringify({ source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' }));
+  assert.match(render(null, 150, fields), /^~\/1M · ~\$0\.031 · /);
+
+  rmSync(override);
+  assert.match(render(usage, 150, fields), / · ~\$0\.062 · /);
+});
+
+test('shows the closest model-group quota next to cost and colors by remaining fraction', () => {
+  const quota = {
+    'gemini-5h': { remaining_fraction: 0.371 },
+    'gemini-weekly': { remaining_fraction: 0.6 },
+    '3p-weekly': { remaining_fraction: 0.001 },
+  };
+  const fields = { quota, cost: { total_usd: 0.031, estimated: true }, env: { AGY_STATUSLINE_NO_SNAPSHOT: '1' } };
+  assert.match(render(usage, 130, fields), / · ~\$0\.031 · 5h\/37\.1% · /);
+  const ansi = () => render(usage, 130, { ...fields, ansi: true });
+  assert.ok(ansi().includes('\x1b[90m5h/37.1%\x1b[0m'));
+  assert.match(render(usage, 130, { ...fields, env: { ...fields.env, AGY_STATUSLINE_QUOTA_MODE: 'used' } }), /5h\/62\.9%/);
+  quota['gemini-weekly'].remaining_fraction = 0.2;
+  assert.ok(ansi().includes('\x1b[33m7d/20.0%\x1b[0m'));
+  quota['gemini-weekly'].remaining_fraction = 0.05;
+  assert.ok(ansi().includes('\x1b[91m7d/5.0%\x1b[0m'));
+  quota['gemini-weekly'].remaining_fraction = 0.011;
+  assert.match(render(usage, 130, fields), /7d\/1\.1%/);
+  assert.ok(render(usage, 130, { ...fields, ansi: true, env: {
+    ...fields.env, AGY_STATUSLINE_QUOTA_MODE: 'used',
+  } }).includes('\x1b[91m7d/98.9%\x1b[0m'));
+});
+
+test('uses local quota mode, thresholds, model aliases, and snapshot policy unless the environment overrides them', (t) => {
+  const home = tempHome(t);
+  const state = stateDir(home);
+  mkdirSync(state, { recursive: true });
+  writeFileSync(join(state, 'usage-config.json'), JSON.stringify({
+    modelAliases: { 'fixture model': 'gemini-4-neon' },
+    pricing: { 'gemini-4-neon': { input: 10 } },
+    statusline: { quotaMode: 'used', warnRemainingPct: 40, criticalRemainingPct: 15, recordSnapshots: false },
+  }));
+  const transcript = join(home, 'transcript.jsonl');
+  writeFileSync(transcript, JSON.stringify({ source: 'MODEL', input_tokens: 100_000, cache_read_tokens: 0 }));
+  const short = { remaining_fraction: 0.35 };
+  const fields = {
+    home, ansi: true, model: { display_name: 'Fixture Model' }, transcript_path: transcript,
+    quota: { 'gemini-5h': short, '3p-weekly': { remaining_fraction: 0.01 } },
+  };
+  const line = render(usage, 150, fields);
+  assert.match(line, /~\$1\.000/);
+  assert.ok(line.includes('\x1b[33m5h/65.0%\x1b[0m'));
+  const snapshots = join(state, 'quota-snapshots.jsonl');
+  assert.throws(() => statSync(snapshots), { code: 'ENOENT' });
+
+  short.remaining_fraction = 0.12;
+  const env = { AGY_STATUSLINE_QUOTA_MODE: 'remaining', AGY_STATUSLINE_NO_SNAPSHOT: '0' };
+  assert.ok(render(usage, 150, { ...fields, env }).includes('\x1b[91m5h/12.0%\x1b[0m'));
+  assert.equal(JSON.parse(readFileSync(snapshots, 'utf8')).model, 'gemini-4-neon');
+});
+
+test('records quota changes even when clipped, deduplicates, and supports opting out', (t) => {
+  const home = tempHome(t);
+  const file = join(stateDir(home), 'quota-snapshots.jsonl');
+  const snapshots = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  const short = { remaining_fraction: 0.371, reset_time: '2026-12-03T05:00:00Z' };
+  const weekly = { remaining_fraction: 0.6, reset_time: '2026-12-07T00:00:00Z' };
+  const fields = { home, email: 'fixture@example.test', plan_tier: 'Pro', quota: { 'gemini-5h': short, 'gemini-weekly': weekly } };
+  render(usage, 12, fields);
+  render(usage, 80, { ...fields, quota: { 'gemini-weekly': weekly, 'gemini-5h': short } });
+  assert.equal(snapshots().length, 1);
+  assert.equal(snapshots()[0].email, fields.email);
+  assert.equal(snapshots()[0].plan, fields.plan_tier);
+  assert.equal(snapshots()[0].conversation_id, id);
+  assert.equal(snapshots()[0].buckets['gemini-5h'].reset, short.reset_time);
+  assert.ok(readFileSync(join(stateDir(home), '.agy-quota-last.json'), 'utf8'));
+
+  weekly.remaining_fraction = 0.011;
+  render(usage, 80, { ...fields, env: { AGY_STATUSLINE_NO_SNAPSHOT: '1' } });
+  assert.equal(snapshots().length, 1);
+  render(usage, 80, fields);
+  assert.deepEqual(snapshots().map((s) => s.buckets['gemini-weekly'].rem), [0.6, 0.011]);
 });
