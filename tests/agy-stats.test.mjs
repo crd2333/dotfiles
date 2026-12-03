@@ -477,4 +477,13 @@ test('CLI quota, pricing, and help render reliably without contacting agy', (t) 
   const epochOut = run(epochState, 'quota', '--no-color');
   assert.doesNotMatch(epochOut, /1969|1970/);
   assert.match(epochOut, /a@example\.com\s+Google AI Pro\s+3p\s+—\s+0\.0%/);
+
+  // Verify node -e dynamic import (used by SSH sync) parses process.argv.slice(2) cleanly.
+  const viaEval = execFileSync(process.execPath, [
+    '-e',
+    `const u=require('url');process.argv=['node','agy-stats','export'];import(u.pathToFileURL(${JSON.stringify(cli)}).href)`,
+  ], { encoding: 'utf8', env: { ...process.env, AGY_STATE_DIR: epochState } });
+  const evalBundle = JSON.parse(viaEval);
+  assert.equal(evalBundle.v, 1);
+  assert.equal(evalBundle.snapshots.length, 1);
 });

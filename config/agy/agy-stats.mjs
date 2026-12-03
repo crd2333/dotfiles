@@ -49,6 +49,7 @@ const sorters = {
 
 function parseCli({ defaultDays, defaultSessionLimit, defaultSessionSort }) {
   const { values, positionals } = parseArgs({
+    args: process.argv.slice(2),
     allowPositionals: true,
     options: {
       days: { type: 'string' }, limit: { type: 'string' }, sort: { type: 'string' },
