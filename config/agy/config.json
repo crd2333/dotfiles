@@ -4,7 +4,7 @@
       "enabled": true
     },
     "swarm": {
-      "enabled": true
+      "enabled": false
     }
   }
 }
