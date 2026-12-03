@@ -393,6 +393,35 @@ export function dbSignature(file) {
   }
 }
 
+export async function readConversationCompactPending(stateDir, conversationId) {
+  if (!/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(conversationId)) return null;
+  const file = join(stateDir, 'conversations', `${conversationId}.db`);
+  const mod = await loadSqlite();
+  if (!mod?.DatabaseSync) return null;
+  try {
+    const db = new mod.DatabaseSync(file, { readOnly: true, timeout: 0 });
+    try {
+      // agy stores CHECKPOINT=23, PLANNER_RESPONSE=15, and DONE=3 in steps.
+      const checkpoint = db.prepare('SELECT idx FROM steps WHERE step_type = 23 AND status = 3 ORDER BY idx DESC LIMIT 1').get();
+      if (!checkpoint) return null;
+      const replies = db.prepare('SELECT metadata FROM steps WHERE idx > ? AND step_type = 15 AND status = 3 ORDER BY idx DESC');
+      for (const { metadata } of replies.iterate(checkpoint.idx)) {
+        try {
+          const usage = child(decodeMessage(metadata), 9);
+          if ([2, 4, 5].some(field => pbNumber(usage, field) > 0)) return false;
+        } catch {
+          // A reply without readable usage does not refresh the context estimate.
+        }
+      }
+      return true;
+    } finally {
+      db.close();
+    }
+  } catch {
+    return null; // No readable native state; the caller can check the transcript.
+  }
+}
+
 export async function readConversationDb(file, fallbackMs = Date.now(), config = BASE_CONFIG) {
   const mod = await loadSqlite();
   if (!mod?.DatabaseSync) return null;

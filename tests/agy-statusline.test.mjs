@@ -92,6 +92,42 @@ test('shows an unknown percentage until a model reports usage after compaction',
   assert.match(render(null, 120, updated), /^4\.0%\/512K · CHΣ92\.8%/);
 });
 
+test('detects a completed SQLite checkpoint without a transcript and waits for fresh usage', (t) => {
+  const home = tempHome(t);
+  const conversations = join(stateDir(home), 'conversations');
+  mkdirSync(conversations, { recursive: true });
+  using db = new DatabaseSync(join(conversations, `${id}.db`));
+  db.exec('PRAGMA journal_mode = WAL; CREATE TABLE steps (idx INTEGER PRIMARY KEY, step_type INTEGER, status INTEGER, metadata BLOB);');
+  const insert = db.prepare('INSERT INTO steps VALUES (?, ?, ?, ?)');
+  const setStatus = db.prepare('UPDATE steps SET status = ? WHERE idx = ?');
+  // Metadata field 9 contains prompt usage, including cache-read tokens (field 5).
+  const modelUsage = Buffer.from('4a0328b960', 'hex');
+  const fields = {
+    home, cost: { total_usd: 10.527 },
+    context_window: { context_window_size: 1048576, used_percentage: 39.9, current_usage: usage },
+  };
+  const line = () => render(usage, 120, fields);
+  insert.run(305, 15, 3, modelUsage);
+  insert.run(306, 23, 1, modelUsage);
+  assert.match(line(), /^39\.9%\/1M/);
+
+  setStatus.run(3, 306);
+  assert.match(line(), /^~\/1M · CH85\.2% · \$10\.527/);
+  insert.run(307, 132, 3, modelUsage);
+  insert.run(308, 15, 3, null);
+  insert.run(309, 15, 1, modelUsage);
+  assert.match(line(), /^~\/1M/);
+
+  setStatus.run(3, 309);
+  delete fields.context_window.used_percentage;
+  assert.match(line(), /^~\/1M/);
+  fields.context_window.used_percentage = 4.0;
+  assert.match(line(), /^4\.0%\/1M/);
+
+  insert.run(310, 23, 3, null);
+  assert.match(line(), /^~\/1M/);
+});
+
 test('prefers native USD or the DB over the transcript and refreshes on WAL and config changes', (t) => {
   const home = tempHome(t);
   const state = stateDir(home);

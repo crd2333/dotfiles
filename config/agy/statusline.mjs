@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
 import {
-  defaultStateDir, estimateTranscriptCost, loadUsageConfig, readSingleConversationCost,
+  defaultStateDir, estimateTranscriptCost, loadUsageConfig, readConversationCompactPending, readSingleConversationCost,
   recordQuotaSnapshot, selectTightestQuota,
 } from './usage-lib.mjs';
 
@@ -105,11 +105,12 @@ const id = clean(s.conversation_id);
 const totalUsd = s.cost?.total_usd;
 const hasNativeCost = Number.isFinite(totalUsd) && totalUsd > 0;
 const dbCost = hasNativeCost ? null : await readSingleConversationCost(stateDir, id, config);
-const { lifetime, awaitingUsage, steps } = conversationUsage(id, !hasNativeCost && !dbCost);
+const { lifetime, awaitingUsage: transcriptPending, steps } = conversationUsage(id, !hasNativeCost && !dbCost);
 const window = s.context_window;
-const pct = awaitingUsage ? undefined : window?.used_percentage;
-const used = awaitingUsage ? '~' : Number.isFinite(pct) ? `${pct.toFixed(1)}%` : '';
-const context = window?.context_window_size > 0 && used
+const compactPending = await readConversationCompactPending(stateDir, id) ?? transcriptPending;
+const pct = compactPending ? undefined : window?.used_percentage;
+const used = Number.isFinite(pct) ? `${pct.toFixed(1)}%` : '~';
+const context = window?.context_window_size > 0
   ? `${used}/${new Intl.NumberFormat('en', { notation: 'compact' }).format(window.context_window_size)}`
   : '';
 const { input_tokens: input, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite = 0 } = window?.current_usage ?? {};
