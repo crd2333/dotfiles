@@ -1,10 +1,48 @@
-# Antigravity CLI (agy) wrapper with proxy support and per-conversation model restore on resume.
+# Antigravity CLI (agy) wrapper with proxy support, default custom agent injection,
+# and per-conversation model restore on resume.
+
+function Get-AgyDefaultAgent {
+    param([string[]]$AgyArgs)
+
+    $agent = if (Test-Path Env:AGY_DEFAULT_AGENT) { $env:AGY_DEFAULT_AGENT } else { 'main' }
+    if ([string]::IsNullOrWhiteSpace($agent)) { return $null }
+
+    if ($AgyArgs -and $AgyArgs.Count -gt 0 -and $AgyArgs[0] -match '^(acp|agent|agents|changelog|conversations|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update|usage)$') {
+        return $null
+    }
+
+    $valueFlagsRe = '^(-p|--?print|--?prompt|-i|--?prompt-interactive|--?add-dir|--?effort|--?input-format|--?json-schema|--?log-file|--?mode|--?model|--?output-format|--?print-timeout|--?project|--?settings)$'
+    if ($AgyArgs) {
+        for ($i = 0; $i -lt $AgyArgs.Count; $i++) {
+            $arg = $AgyArgs[$i]
+            if ($arg -eq '--') { break }
+            if ($arg -match '^(-h|--?help|-v|--?version)$') { return $null }
+            if ($arg -match '^--?agent(=|$)') { return $null }
+            if ($arg -match '^(-r|--?resume|--?conversation)$') {
+                if ($i + 1 -lt $AgyArgs.Count -and $AgyArgs[$i + 1] -notlike '-*') { $i++ }
+                continue
+            }
+            if ($arg -match $valueFlagsRe) {
+                if ($i + 1 -lt $AgyArgs.Count) { $i++ }
+                continue
+            }
+        }
+    }
+
+    $configRoot = Join-Path $HOME '.gemini\config'
+    $hasAgent = (Test-Path -LiteralPath (Join-Path $configRoot "agents\$agent.md")) -or
+                (Test-Path -LiteralPath (Join-Path $configRoot "agents\$agent\agent.md")) -or
+                (Test-Path -Path (Join-Path $configRoot "plugins\*\agents\$agent.md")) -or
+                (Test-Path -Path (Join-Path $configRoot "plugins\*\agents\$agent\agent.md"))
+    if (-not $hasAgent) { return $null }
+    return $agent
+}
 
 function Get-AgyConversationModel {
     param([string[]]$AgyArgs)
 
     if (-not $AgyArgs -or $AgyArgs.Count -eq 0) { return $null }
-    if ($AgyArgs[0] -match '^(acp|agent|agents|changelog|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update)$') {
+    if ($AgyArgs[0] -match '^(acp|agent|agents|changelog|conversations|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update|usage)$') {
         return $null
     }
 
@@ -146,6 +184,13 @@ function agy {
     [string[]]$effectiveArgs = $argList.ToArray()
     $first_arg = if ($effectiveArgs.Length -gt 0) { $effectiveArgs[0] } else { '' }
 
+    $extraArgs = [System.Collections.Generic.List[string]]::new()
+    $defaultAgent = Get-AgyDefaultAgent -AgyArgs $effectiveArgs
+    if ($defaultAgent) {
+        $extraArgs.Add('--agent')
+        $extraArgs.Add($defaultAgent)
+    }
+
     $restoredModel = Get-AgyConversationModel -AgyArgs $effectiveArgs
     if ($restoredModel) {
         $isHeadless = $false
@@ -159,7 +204,12 @@ function agy {
         if ($first_arg -ne 'acp' -and -not $isHeadless) {
             Write-Host "Restoring session model: $restoredModel" -ForegroundColor DarkCyan
         }
-        [string[]]$effectiveArgs = @('--model', $restoredModel) + $effectiveArgs
+        $extraArgs.Add('--model')
+        $extraArgs.Add($restoredModel)
+    }
+
+    if ($extraArgs.Count -gt 0) {
+        [string[]]$effectiveArgs = $extraArgs.ToArray() + $effectiveArgs
     }
 
     $oldHttpProxy = $env:HTTP_PROXY

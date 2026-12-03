@@ -1,5 +1,67 @@
-# Antigravity CLI (agy) wrapper with proxy support and per-conversation model restore on resume.
+# Antigravity CLI (agy) wrapper with proxy support, default custom agent injection,
+# and per-conversation model restore on resume.
 # Sourced from zsh/.zshrc (expects _coding_agent_with_proxy to be defined).
+
+_agy_default_agent() {
+    emulate -L zsh
+    setopt null_glob
+
+    local agent="${AGY_DEFAULT_AGENT-main}"
+    [[ -n $agent ]] || return 1
+
+    local first_arg="" arg
+    for arg in "$@"; do
+        [[ $arg == --no-proxy || $arg == --no_proxy ]] && continue
+        first_arg=$arg
+        break
+    done
+    case "$first_arg" in
+        acp|agent|agents|changelog|conversations|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update|usage)
+            return 1
+            ;;
+    esac
+
+    local i=1
+    while (( i <= $# )); do
+        arg=${argv[i]}
+        [[ $arg == -- ]] && break
+        case "$arg" in
+            --no-proxy|--no_proxy)
+                ;;
+            -h|-help|--help|-v|-version|--version)
+                return 1
+                ;;
+            -agent|--agent|-agent=*|--agent=*)
+                return 1
+                ;;
+            -r|-resume|--resume|-conversation|--conversation)
+                if (( i < $# )) && [[ ${argv[i+1]} != -* ]]; then
+                    (( i++ ))
+                fi
+                ;;
+            -p|-print|--print|-prompt|--prompt|-i|-prompt-interactive|--prompt-interactive|-add-dir|--add-dir|-effort|--effort|-input-format|--input-format|-json-schema|--json-schema|-log-file|--log-file|-mode|--mode|-model|--model|-output-format|--output-format|-print-timeout|--print-timeout|-project|--project|-settings|--settings)
+                (( i++ ))
+                ;;
+        esac
+        (( i++ ))
+    done
+
+    local config_root="${HOME}/.gemini/config"
+    local -a candidates=(
+        "${config_root}/agents/${agent}.md"
+        "${config_root}/agents/${agent}/agent.md"
+        "${config_root}"/plugins/*/agents/"${agent}.md"
+        "${config_root}"/plugins/*/agents/"${agent}/agent.md"
+    )
+    local candidate
+    for candidate in "${candidates[@]}"; do
+        if [[ -r $candidate ]]; then
+            print -r -- "$agent"
+            return 0
+        fi
+    done
+    return 1
+}
 
 _agy_resume_model() {
     emulate -L zsh
@@ -12,7 +74,7 @@ _agy_resume_model() {
         break
     done
     case "$first_arg" in
-        acp|agent|agents|changelog|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update)
+        acp|agent|agents|changelog|conversations|help|install|mcp|mic-serve|models|plugin|plugins|remote-control|update|usage)
             return 1
             ;;
     esac
@@ -122,10 +184,16 @@ _agy_resume_model() {
     print -r -- "$model"
 }
 
-# agy with proxy and per-conversation model restore on resume
-# (use --no-proxy or --no_proxy to force skipping system proxy)
+# agy with proxy, default custom agent, and per-conversation model restore on resume
+# (use --no-proxy or --no_proxy to force skipping system proxy;
+#  set AGY_DEFAULT_AGENT="" or pass --agent "" to use the built-in default agent)
 agy() {
-    local restored_model=""
+    local -a extra_args=()
+    local default_agent="" restored_model=""
+    default_agent=$(_agy_default_agent "$@")
+    if [[ -n $default_agent ]]; then
+        extra_args+=(--agent "$default_agent")
+    fi
     restored_model=$(_agy_resume_model "$@")
     if [[ -n $restored_model ]]; then
         local is_headless=0 arg
@@ -141,8 +209,7 @@ agy() {
         if (( ! is_headless )) && [[ ${1-} != acp ]]; then
             echo "Restoring session model: ${restored_model}" >&2
         fi
-        _coding_agent_with_proxy agy '^(help|-h|--help|--version)$' --model "$restored_model" "$@"
-    else
-        _coding_agent_with_proxy agy '^(help|-h|--help|--version)$' "$@"
+        extra_args+=(--model "$restored_model")
     fi
+    _coding_agent_with_proxy agy '^(help|-h|--help|--version)$' "${extra_args[@]}" "$@"
 }
