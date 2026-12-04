@@ -424,6 +424,10 @@ codex() {
 # agy with proxy and per-conversation model restore on resume
 [[ -f "$ZSH/lib/agy.zsh" ]] && source "$ZSH/lib/agy.zsh"
 
+agy-stats() {
+    command node "$HOME/dotfiles/config/agy/agy-stats.mjs" "$@"
+}
+
 # Pi and ClaudeCode manage their own proxy settings; only adapt terminal links.
 pi() { _coding_agent_in_vscode pi "$@"; }
 claude() { _coding_agent_in_vscode claude "$@"; }

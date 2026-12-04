@@ -156,17 +156,21 @@
       "searchChunksPerSource": 3
     }
   },
+  "sessions": {
+    "remotes": {}
+  },
   "subagents": {
+    "harness": "pi",
     "models": {
       "explore": [
         {
-          "model": "aio-ds/deepseek-v4.1-flash",
+          "model": "aio-mmx/minimax-m4",
           "thinkingLevel": "high"
         }
       ],
       "search": [
         {
-          "model": "aio-ds/deepseek-v4.1-flash",
+          "model": "aio-mmx/minimax-m4",
           "thinkingLevel": "high"
         }
       ],
@@ -191,6 +195,8 @@
     },
     "maxBatch": 10,
     "maxParallel": 5,
+    "toolTimeoutMs": 180000,
+    "showInSessionList": false,
     "inheritContext": {
       "explore": false,
       "search": false,
@@ -205,7 +211,14 @@
     "subagent": {
       "timeoutMs": 60000,
       "onTimeout": "approve"
+    },
+    "questionnaire": {
+      "onTimeout": "cancel"
     }
+  },
+  "backgroundBash": {
+    "autoAfterSeconds": 180,
+    "maxConcurrent": 8
   },
   "modelFix": {
     "rules": [
@@ -262,9 +275,9 @@
     ]
   },
   "explain": {
-    "prompt": "{sourceModel} 的上一条答复讲得太简略。请用用户的语言重新讲一遍：先说最重要的结论，再补上理解它所必需的背景和理由。如果用户附了追问，先直接回答追问，只补必要背景。",
-    "model": "aio-ds/deepseek-v4.1-flash",
-    "thinkingLevel": "low",
+    "prompt": "{sourceModel} 的上一条答复讲得太简略。请用用户的语言重新讲一遍：先说最重要的结论，再补上理解它所必需的背景和理由。如果用户附了追问，则针对追问进行回答。",
+    "model": "aio-mmx/minimax-m4",
+    "thinkingLevel": "high",
     "history": "restore"
   }
 }

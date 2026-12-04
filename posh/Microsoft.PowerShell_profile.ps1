@@ -120,6 +120,10 @@ $env:AGY_CLI_DISABLE_AUTO_UPDATE = 'true'
 # agy with proxy & per-conversation model restore on resume
 . (Join-Path $HOME 'dotfiles\posh\lib\agy.ps1')
 
+function agy-stats {
+    & node (Join-Path $HOME 'dotfiles\config\agy\agy-stats.mjs') @args
+}
+
 
 # Shared Node setup; ordinary terminals keep Conda lazy-loaded.
 . (Join-Path $HOME 'dotfiles\posh\lib\node-env.ps1')

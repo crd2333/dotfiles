@@ -198,33 +198,19 @@
         }
       ]
     },
-    "aio-grok": {
-      "name": "aio-grok",
-      "baseUrl": "http://127.0.0.1:37123/grok/v1",
+    "aio-mmx": {
+      "name": "aio-mmx",
+      "baseUrl": "http://127.0.0.1:37123/minimax/v1",
       "api": "openai-responses",
       "models": [
         {
-          "id": "grok-4.7",
-          "name": "Grok 4.7",
+          "id": "minimax-m4",
+          "name": "MiniMax M4",
           "reasoning": true,
           "input": ["text", "image"],
-          "cost": {
-            "input": 2,
-            "output": 6,
-            "cacheRead": 0.5,
-            "cacheWrite": 0,
-            "tiers": [
-              {
-                "inputTokensAbove": 200000,
-                "input": 4,
-                "output": 12,
-                "cacheRead": 1,
-                "cacheWrite": 0
-              }
-            ]
-          },
-          "contextWindow": 500000,
-          "maxTokens": 500000,
+          "cost": { "input": 0.8, "output": 3.1, "cacheRead": 0.05, "cacheWrite": 0 },
+          "contextWindow": 1000000,
+          "maxTokens": 262144,
           "thinkingLevelMap": {
             "off": null,
             "minimal": null,
@@ -232,15 +218,10 @@
             "medium": "medium",
             "high": "high",
             "xhigh": "xhigh",
-            "max": null
+            "max": "max"
           }
         }
-      ],
-      "compat": {
-        "supportsAdditionalTools": true,
-        "supportsToolSearch": true,
-        "supportsMidConvoSystemMessages": true
-      }
+      ]
     },
     "aio-gemini": {
       "name": "aio-gemini",
