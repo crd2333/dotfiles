@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Find and reattach stranded Pi/agy terminals on Linux."""
+"""Find, reattach, or stop stranded Pi/agy terminals on Linux."""
 
 import argparse
 import ctypes
@@ -8,6 +8,7 @@ import fcntl
 import json
 import os
 import pwd
+import re
 import select
 import signal
 import stat
@@ -22,6 +23,9 @@ AGENTS = {"pi", "agy"}
 SHELLS = {"bash", "zsh", "sh", "dash", "fish", "ksh", "tcsh", "csh"}
 MOUSE_ON = b"\x1b[?1006h\x1b[?1002h"  # SGR encoding with wheel and button-motion events.
 MOUSE_OFF = b"\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+SESSION_UUID = r"[\da-fA-F]{8}(?:-[\da-fA-F]{4}){3}-[\da-fA-F]{12}"
+AGY_LOCK = re.compile(rf"({SESSION_UUID})\.lock")
+PI_SESSION = re.compile(rf"\d{{4}}-\d{{2}}-\d{{2}}T[\d-]+Z_({SESSION_UUID})\.jsonl")
 
 
 @dataclass(frozen=True)
@@ -202,6 +206,61 @@ def unavailable_reason(terminal, home):
     return terminal.reason
 
 
+def recovery_status(terminal, home):
+    reason = unavailable_reason(terminal, home)
+    if not reason:
+        return "recoverable"
+    if not terminal.pty or terminal.holders or reason != terminal.reason:
+        return None  # Headless, managed, or already attached.
+    # An unreadable or missing master alone is not proof that the PTY has gone away.
+    pid = (terminal.wrapper or terminal.agent).pid
+    try:
+        target = (PROC / str(pid) / "fd/0").readlink()
+    except OSError:
+        return None
+    if target.name == f"{terminal.pty[1]} (deleted)" and slave_key(pid) == terminal.pty:
+        return "unrecoverable"
+    return None
+
+
+def session_ids(agent):
+    proc = PROC / str(agent.pid)
+    ids = set()
+    try:
+        for fd in (proc / "fd").iterdir():
+            try:
+                target = fd.readlink()
+                if agent.name == "pi":
+                    if match := PI_SESSION.fullmatch(target.name):
+                        ids.add(match[1])
+                elif target.parent.name == "presence" and (match := AGY_LOCK.fullmatch(target.name)):
+                    info = (proc / "fdinfo" / fd.name).read_text()
+                    if any(line.split()[2:6] == ["FLOCK", "ADVISORY", "WRITE", str(agent.pid)]
+                           for line in info.splitlines() if line.startswith("lock:")):
+                        ids.add(match[1])
+            except OSError:
+                continue
+    except OSError:
+        pass
+    return ",".join(sorted(ids)) or "-"
+
+
+def terminate_agent(pid, uid):
+    if not hasattr(os, "pidfd_open") or not hasattr(signal, "pidfd_send_signal"):
+        raise RuntimeError("safe termination requires Linux 5.3+ and Python pidfd support")
+    # Pin the process before checking it so a recycled PID cannot receive the signal.
+    pidfd = os.pidfd_open(pid)
+    try:
+        agent = read_process(pid, uid)
+        if not agent or agent.name not in AGENTS:
+            raise RuntimeError(f"PID {pid} is not a live Pi/agy process belonging to your user")
+        ids = session_ids(agent)
+        signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+        print(f"Sent SIGTERM to {agent.name} PID {pid} (session: {ids})")
+    finally:
+        os.close(pidfd)
+
+
 def acquire(terminal):
     target_pid = (terminal.wrapper or terminal.agent).pid
     candidates = sorted(terminal.holders, key=lambda h: h.process.pid != os.getpid())
@@ -301,40 +360,57 @@ def attach(master, wrapper, restore_mouse):
                 pass
 
 
+def cwd_of(agent):
+    try:
+        return str((PROC / str(agent.pid) / "cwd").readlink())
+    except OSError:
+        return "?"
+
+
 def show(terminals, home):
-    waiting = [t for t in terminals.values() if not unavailable_reason(t, home)]
-    print(f"{len(waiting)} Pi/agy terminals available for recovery")
-    if not waiting:
+    rows = [(t, status) for t in terminals.values() if (status := recovery_status(t, home))]
+    recoverable = sum(status == "recoverable" for _, status in rows)
+    print(f"{recoverable} recoverable, {len(rows) - recoverable} unrecoverable (terminal destroyed)")
+    if not rows:
         return
-    print(f"{'PID':>8}  {'AGENT':5}  {'PTY':8}  {'SID':>8}  CWD")
-    for terminal in waiting:
+    print(f"{'PID':>8}  {'AGENT':5}  {'PTY':8}  {'SID':>8}  {'STATUS':13}  {'SESSION_ID':36}  CWD")
+    for terminal, status in rows:
         agent = terminal.agent
-        try:
-            cwd = str((PROC / str(agent.pid) / "cwd").readlink())
-        except OSError:
-            cwd = "?"
         pty = f"pts/{terminal.pty[1]}"
-        print(f"{agent.pid:8}  {agent.name:5}  {pty:8}  {terminal.session:8}  {cwd}")
+        print(f"{agent.pid:8}  {agent.name:5}  {pty:8}  {terminal.session:8}  {status:13}  "
+              f"{session_ids(agent):36}  {cwd_of(agent)}")
 
 
 def main():
     parser = argparse.ArgumentParser(prog="recover-terminal", description=__doc__)
-    parser.add_argument("target", nargs="?", default="list", metavar="list|PID",
-                        help="list terminals awaiting recovery (default) or reattach to PID; Ctrl-] detaches")
-    target = parser.parse_args().target
-    try:
-        pid = None if target == "list" else int(target)
-    except ValueError:
-        parser.error("expected 'list' or a numeric PID")
+    parser.add_argument("target", nargs="?", default="list", metavar="list|kill|PID",
+                        help="list recoverable and destroyed terminals (default), stop a Pi/agy process "
+                             "with kill PID, or attach to PID (Ctrl-] detaches)")
+    parser.add_argument("pid", nargs="?", type=int, metavar="PID", help="agent to stop (kill only)")
+    args = parser.parse_args()
+    target = args.target
+    if target == "kill":
+        if args.pid is None or not 0 < args.pid < 2**31:
+            parser.error("kill requires a valid positive PID")
+    elif args.pid is not None:
+        parser.error("a second argument is only valid for kill PID")
+    elif target != "list":
+        try:
+            pid = int(target)
+        except ValueError:
+            parser.error("expected 'list', 'kill PID', or a numeric PID")
     if sys.platform != "linux":
         parser.error("live process recovery requires Linux")
     uid = os.getuid()
     if uid == 0:
         uid = int(os.environ.get("SUDO_UID", uid))
+    if target == "kill":
+        terminate_agent(args.pid, uid)
+        return
     account = pwd.getpwuid(uid)
     home = Path(account.pw_dir)
     terminals = discover(uid)
-    if pid is None:
+    if target == "list":
         show(terminals, home)
         return
     if pid not in terminals:
