@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "aio",
-  "defaultModel": "gpt-6.2-sol",
+  "defaultProvider": "aio-mmx",
+  "defaultModel": "minimax-m4",
   "defaultThinkingLevel": "high",
   "cacheWarming": "idle",
   "showCacheMissNotices": false,

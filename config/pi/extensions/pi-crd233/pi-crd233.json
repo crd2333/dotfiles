@@ -170,20 +170,20 @@
       ],
       "search": [
         {
-          "model": "aio-mmx/minimax-m4",
+          "model": "aio-ds/deepseek-v4.1-flash",
           "thinkingLevel": "high"
         }
       ],
       "check": [
         {
           "model": "aio-kimi/kimi-k3.1-pro",
-          "thinkingLevel": "high"
+          "thinkingLevel": "max"
         }
       ],
       "implement": [
         {
           "model": "aio/gpt-6.2-sol",
-          "thinkingLevel": "high"
+          "thinkingLevel": "xhigh"
         }
       ]
     },
