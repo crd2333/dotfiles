@@ -120,6 +120,9 @@ $env:AGY_CLI_DISABLE_AUTO_UPDATE = 'true'
 # agy with proxy & per-conversation model restore on resume
 . (Join-Path $HOME 'dotfiles\posh\lib\agy.ps1')
 
+# agy-auth gateway on|off|status —— toggle gateway.enabled of $HOME\.gemini\config\config.json
+. (Join-Path $HOME 'dotfiles\posh\lib\agy-auth.ps1')
+
 function agy-stats {
     & node (Join-Path $HOME 'dotfiles\config\agy\agy-stats.mjs') @args
 }

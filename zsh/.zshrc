@@ -424,6 +424,9 @@ codex() {
 # agy with proxy and per-conversation model restore on resume
 [[ -f "$ZSH/lib/agy.zsh" ]] && source "$ZSH/lib/agy.zsh"
 
+# agy-auth gateway on|off|status —— toggle gateway.enabled of ~/.gemini/config/config.json
+[[ -f "$ZSH/lib/agy-auth-gw.zsh" ]] && source "$ZSH/lib/agy-auth-gw.zsh"
+
 agy-stats() {
     command node "$HOME/dotfiles/config/agy/agy-stats.mjs" "$@"
 }
