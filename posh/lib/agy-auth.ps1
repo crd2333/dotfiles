@@ -81,7 +81,9 @@ function Read-AgyJson {
 function Write-AgyJson {
     param([string]$Path, $Cfg, [bool]$Bom)
 
-    $json = ($Cfg | ConvertTo-Json -Depth 20) + "`n"
+    # Normalize to LF: ConvertTo-Json emits CRLF on Windows, which would make
+    # merge_json.mjs rewrite the file on every run (it compares raw text).
+    $json = (($Cfg | ConvertTo-Json -Depth 20) -replace "`r`n", "`n") + "`n"
     $enc = New-Object System.Text.UTF8Encoding($Bom)
     $tmp = "$Path.tmp"
     [System.IO.File]::WriteAllText($tmp, $json, $enc)
