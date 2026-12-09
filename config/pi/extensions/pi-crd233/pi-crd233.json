@@ -217,7 +217,7 @@
     }
   },
   "backgroundBash": {
-    "autoAfterSeconds": 180,
+    "autoAfterSeconds": 300,
     "maxConcurrent": 8
   },
   "modelFix": {
@@ -279,5 +279,12 @@
     "model": "aio-mmx/minimax-m4",
     "thinkingLevel": "high",
     "history": "restore"
+  },
+  "sessionTitle": {
+    "model": "aio-ds/deepseek-v4.1-flash",
+    "thinkingLevel": "low",
+    "everyTokens": 400000,
+    "everyTurns": 8,
+    "prompt": "总结本次对话的整体主题和当前关注点，用中文生成一个简明的会话标题。"
   }
 }
