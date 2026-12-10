@@ -3,7 +3,6 @@
   "defaultModel": "minimax-m4",
   "defaultThinkingLevel": "high",
   "cacheWarming": "idle",
-  "showCacheMissNotices": false,
   "defaultTools": ["+codemode", "+tool_search"],
   "pendantBackgroundTerminals": false,
   "fullscreenCopyOnSelect": false,

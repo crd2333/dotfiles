@@ -26,9 +26,9 @@ function summarize(entries: readonly SessionEntry[]) {
     if (entry.type === "message") {
       const message = entry.message;
       if (message.role === "assistant") latest = add(message.usage);
-      else if (message.role === "toolResult" && message.usage) add(message.usage);
+      else if (message.role === "toolResult" && message.usage) cost += message.usage.cost.total;
     } else if ((entry.type === "usage" || entry.type === "compaction" || entry.type === "branch_summary") && entry.usage) {
-      add(entry.usage);
+      cost += entry.usage.cost.total;
     }
   }
   return { latest, lifetime: promptTotal > 0 ? 100 * cacheReadTotal / promptTotal : undefined, cost };

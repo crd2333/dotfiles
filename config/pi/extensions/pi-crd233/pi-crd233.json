@@ -280,6 +280,10 @@
     "thinkingLevel": "high",
     "history": "restore"
   },
+  "friction": {
+    "model": "aio-mmx/minimax-m4",
+    "thinkingLevel": "high"
+  },
   "sessionTitle": {
     "model": "aio-ds/deepseek-v4.1-flash",
     "thinkingLevel": "low",
