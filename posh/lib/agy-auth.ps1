@@ -27,6 +27,15 @@
 #
 # Everything other than `gateway` / `gw` / `rotate` is forwarded to the real
 # agy-auth. Global flags may precede the subcommand (`agy-auth --json rotate`).
+#
+# Proxy: agy-auth talks to Google endpoints (login / rotate / usage / switch /
+# list ...), so it runs with the system proxy by default, like the coding-agent
+# wrappers do:
+#   * `--no-proxy` / `--no_proxy` anywhere in the args forces a direct run
+#     (proxy variables are unset for that call only).
+#   * Pure-local subcommands (help, version, path, import/export, ...) and a
+#     bare `agy-auth` never touch the network and skip the proxy.
+#   * `gateway` / `gw` only edit JSON files and never use the proxy.
 
 function Get-AgyAuthReal {
     # npm installs several shims (agy-auth, agy-auth.cmd, agy-auth.ps1), so
@@ -232,8 +241,19 @@ function Invoke-AgyGatewayFallback {
     }
 }
 
-function Invoke-AgyAuthRotate {
-    param([string[]]$RotateArgs = @())
+# Run the real agy-auth with the system proxy enabled by default.
+# Mirrors _agy_auth_with_proxy in zsh/lib/agy-auth-gw.zsh:
+#   --no-proxy / --no_proxy    -> run directly (proxy variables unset)
+#   local subcommand / no args -> run directly
+#   anything else              -> run with system_proxy
+# Redirection stays on the native call so stdout/stderr behave exactly as before.
+function Invoke-AgyAuthWithProxy {
+    param(
+        [string[]]$AuthArgs = @(),
+        [switch]$Quiet,
+        [string]$OutFile,
+        [string]$ErrFile
+    )
 
     $real = Get-AgyAuthReal
     if (-not $real) {
@@ -242,16 +262,65 @@ function Invoke-AgyAuthRotate {
         return
     }
 
+    $forceNoProxy = $false
+    $restArgs = @()
+    foreach ($item in $AuthArgs) {
+        if ($item -eq '--no-proxy' -or $item -eq '--no_proxy') { $forceNoProxy = $true }
+        else { $restArgs += [string]$item }
+    }
+
+    # Locate the subcommand, skipping leading global flags (--json, --no-color).
+    $sub = ''
+    foreach ($item in $restArgs) {
+        if ($item -notlike '-*') { $sub = $item; break }
+    }
+
+    $localRe = '^(help|-h|--help|version|-v|--version|path|paths|clean|alias|config|import|export|remove|rm|status)$'
+    $useProxy = $false
+    if (-not $forceNoProxy -and $sub -and ($sub -notmatch $localRe)) { $useProxy = $true }
+
+    if ($useProxy -and -not $Quiet) { Write-Host 'Setting agy-auth with proxy...' }
+
+    $oldHttpProxy = $env:HTTP_PROXY
+    $oldHttpsProxy = $env:HTTPS_PROXY
+    $oldAllProxy = $env:ALL_PROXY
+    try {
+        if ($forceNoProxy) {
+            if (Get-Command unset_proxy -ErrorAction SilentlyContinue) { unset_proxy 6> $null }
+        } elseif ($useProxy) {
+            if (Get-Command system_proxy -ErrorAction SilentlyContinue) { system_proxy 6> $null }
+        }
+
+        if ($OutFile -and $ErrFile) {
+            & $real @restArgs > $OutFile 2> $ErrFile
+        } elseif ($ErrFile) {
+            & $real @restArgs 2> $ErrFile
+        } else {
+            & $real @restArgs
+        }
+    } finally {
+        $env:HTTP_PROXY = $oldHttpProxy
+        $env:HTTPS_PROXY = $oldHttpsProxy
+        $env:ALL_PROXY = $oldAllProxy
+    }
+}
+
+function Invoke-AgyAuthRotate {
+    param([string[]]$RotateArgs = @())
+
+    if ($null -eq $RotateArgs) { $RotateArgs = @() }
     $hasJson = $RotateArgs -contains '--json'
     $errFile = [System.IO.Path]::GetTempFileName()
     $outFile = if ($hasJson) { [System.IO.Path]::GetTempFileName() } else { $null }
 
     try {
+        # 'rotate' is prepended so the proxy helper sees the subcommand.
+        $fullArgs = @('rotate') + $RotateArgs
         if ($hasJson) {
-            & $real rotate @RotateArgs > $outFile 2> $errFile
+            Invoke-AgyAuthWithProxy -AuthArgs $fullArgs -Quiet -OutFile $outFile -ErrFile $errFile
         } else {
             # stdout is left alone so it reaches the caller; only stderr is captured.
-            & $real rotate @RotateArgs 2> $errFile
+            Invoke-AgyAuthWithProxy -AuthArgs $fullArgs -Quiet -ErrFile $errFile
         }
         $rc = $LASTEXITCODE
 
@@ -307,11 +376,5 @@ function agy-auth {
         }
     }
 
-    $real = Get-AgyAuthReal
-    if (-not $real) {
-        [Console]::Error.WriteLine('agy-auth executable not found on PATH')
-        $global:LASTEXITCODE = 127
-        return
-    }
-    & $real @args
+    Invoke-AgyAuthWithProxy -AuthArgs ([string[]]$args)
 }

@@ -26,6 +26,15 @@
 #
 # Everything other than `gateway` / `gw` / `rotate` is forwarded to the real
 # agy-auth. Global flags may precede the subcommand (`agy-auth --json rotate`).
+#
+# Proxy: agy-auth talks to Google endpoints (login / rotate / usage / switch /
+# list ...), so it runs with the system proxy by default, like
+# _coding_agent_with_proxy does for the coding agents:
+#   * `--no-proxy` / `--no_proxy` anywhere in the args forces a direct run
+#     (proxy variables are unset for that call only).
+#   * Pure-local subcommands (help, version, path, import/export, ...) and a
+#     bare `agy-auth` never touch the network and skip the proxy.
+#   * `gateway` / `gw` only edit JSON files and never use the proxy.
 
 _agy_gw() {
   local mode="${1:-status}"
@@ -158,6 +167,7 @@ _agy_gw_fallback() {
 
 _agy_auth_rotate() {
   local has_json=0 arg
+  local _agy_auth_proxy_quiet=1
   for arg in "$@"; do
     [[ "$arg" == "--json" ]] && has_json=1
   done
@@ -166,11 +176,11 @@ _agy_auth_rotate() {
   errfile=$(mktemp) || return 1
   if (( has_json )); then
     outfile=$(mktemp) || { rm -f -- "$errfile"; return 1 }
-    command agy-auth rotate "$@" >"$outfile" 2>"$errfile"
+    _agy_auth_with_proxy rotate "$@" >"$outfile" 2>"$errfile"
     rc=$?
     cat -- "$outfile"
   else
-    command agy-auth rotate "$@" 2>"$errfile"
+    _agy_auth_with_proxy rotate "$@" 2>"$errfile"
     rc=$?
   fi
   cat -- "$errfile" >&2
@@ -194,6 +204,50 @@ sys.exit(0 if (doc.get("error") or {}).get("code") == "no_candidate_available" e
 
   (( exhausted )) && _agy_gw_fallback
   return $rc
+}
+
+# Run the real agy-auth with the system proxy enabled by default.
+# Mirrors _coding_agent_with_proxy in zsh/.zshrc:
+#   --no-proxy / --no_proxy  -> run directly (proxy variables unset)
+#   local subcommand / no subcommand -> run directly
+#   anything else -> run in a subshell with system_proxy exported
+_agy_auth_with_proxy() {
+  local local_re='^(help|-h|--help|version|-v|--version|path|paths|clean|alias|config|import|export|remove|rm|status)$'
+  local force_no_proxy=0 sub="" arg
+  local -a args=()
+  local i=1
+
+  for arg in "$@"; do
+    if [[ $arg == --no-proxy || $arg == --no_proxy ]]; then
+      force_no_proxy=1
+    else
+      args+=("$arg")
+    fi
+  done
+
+  # Locate the subcommand, skipping leading global flags (--json, --no-color).
+  while (( i <= ${#args} )); do
+    arg="${args[$i]}"
+    case "$arg" in
+      -*) (( i++ )); continue ;;
+      *) sub="$arg"; break ;;
+    esac
+  done
+
+  if (( force_no_proxy )); then
+    (unset_proxy > /dev/null 2>&1; command agy-auth "${args[@]}")
+  elif [[ -z $sub || $sub =~ $local_re ]]; then
+    command agy-auth "${args[@]}"
+  else
+    # _agy_auth_rotate captures stderr and replays it after stdout, so stay quiet there.
+    [[ -n "${_agy_auth_proxy_quiet-}" ]] || echo "Setting agy-auth with proxy..." >&2
+    (
+      system_proxy > /dev/null 2>&1
+      # agy-auth is a Node CLI: keep the uppercase names in sync as well.
+      export HTTP_PROXY="$http_proxy" HTTPS_PROXY="$https_proxy" ALL_PROXY="$all_proxy"
+      command agy-auth "${args[@]}"
+    )
+  fi
 }
 
 agy-auth() {
@@ -221,7 +275,7 @@ agy-auth() {
       _agy_auth_rotate "${rest[@]}"
       ;;
     *)
-      command agy-auth "$@"
+      _agy_auth_with_proxy "$@"
       ;;
   esac
 }
