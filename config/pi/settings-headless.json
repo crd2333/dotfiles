@@ -9,6 +9,8 @@
         "extensions/network.ts",
         "extensions/fff.ts",
         "extensions/session-read.ts",
+        "extensions/guidelines.ts",
+        "extensions/credential-guard.ts",
         "extensions/model-fix.ts",
         "extensions/model-filter.ts",
         "extensions/retry-fix.ts",

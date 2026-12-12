@@ -44,14 +44,14 @@ test("syncs headless symlinks, filters packages, preserves host settings, and ex
   f.put(join(f.srcDir, "auth.json"), { token: "fixture" });
   f.put(join(f.srcDir, "models.json"), { providers: {} });
   f.put(join(f.srcDir, "extensions/herdr-agent-state.ts"), "export default () => {};\n");
-  f.put(join(f.srcDir, "extensions/pi-permission-system/config.json"), { mode: "ask" });
+  f.put(join(f.srcDir, "extensions/interactive-example/config.json"), { mode: "ask" });
   f.put(join(f.srcDir, "extensions/pi-client-fingerprint/config.json"), { enabled: true });
   f.put(join(f.srcDir, "extensions/pi-crd233/pi-crd233.json"), { network: {} });
   f.put(join(f.srcDir, "settings.json"), {
     defaultProvider: "aio",
     defaultModel: "gpt-6.2-sol",
     httpProxy: "http://127.0.0.1:19198",
-    packages: ["git:github.com/crd2333/pi-agy-acp", "npm:@gotgenes/pi-permission-system"],
+    packages: ["git:github.com/crd2333/pi-agy-acp", "npm:interactive-example"],
     extensionChangelogVersions: { foo: "1.0.0" },
   });
   f.put(f.overlay, {
@@ -71,7 +71,7 @@ test("syncs headless symlinks, filters packages, preserves host settings, and ex
   assert.equal(lstatSync(join(f.dstDir, "extensions/pi-client-fingerprint")).isSymbolicLink(), true);
   assert.equal(lstatSync(join(f.dstDir, "extensions/pi-crd233")).isSymbolicLink(), true);
   assert.equal(existsSync(join(f.dstDir, "extensions/herdr-agent-state.ts")), false);
-  assert.equal(existsSync(join(f.dstDir, "extensions/pi-permission-system")), false);
+  assert.equal(existsSync(join(f.dstDir, "extensions/interactive-example")), false);
 
   assert.deepEqual(f.read(join(f.dstDir, "settings.json")), {
     defaultProvider: "aio",

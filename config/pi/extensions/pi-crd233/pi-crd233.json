@@ -204,10 +204,24 @@
       "implement": false
     }
   },
+  "credentialGuard": {
+    "paths": [
+      "~/.ssh/id_*",
+      "~/.ssh/*.pem",
+      "~/.ssh/*.key",
+      { "path": "**/.env", "preview": "env" },
+      { "path": "**/.env.*", "preview": "env" },
+      { "path": "~/.pi/agent/auth.json", "preview": "json-structure" },
+      {
+        "path": "~/.pi/agent/extensions/pi-crd233/pi-crd233.json",
+        "note": "Runtime config merged with local credentials. Read or edit ~/dotfiles/config/pi/extensions/pi-crd233/pi-crd233.json for non-secret settings instead."
+      },
+      "~/dotfiles/config/pi/extensions/pi-crd233/pi-crd233.local.json",
+      "~/.pi/agent/extensions/pi-crd233/platform-credentials/**"
+    ],
+    "exclude": ["**/.env.example", "**/.env.sample", "**/.env.template", "~/.ssh/*.pub"]
+  },
   "idlePolicy": {
-    "permission": {
-      "onTimeout": "allow"
-    },
     "subagent": {
       "timeoutMs": 60000,
       "onTimeout": "approve"
