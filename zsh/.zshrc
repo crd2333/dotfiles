@@ -122,7 +122,7 @@ export PATH="$CUDA_HOME/bin${PATH:+:$PATH}"
 export LD_LIBRARY_PATH="$CUDA_HOME/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # Set TORCH_CUDA_ARCH_LIST based on the local GPU architecture if nvidia-smi is available
 if command -v nvidia-smi >/dev/null 2>&1; then
-    LOCAL_CUDA_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | sort -u | paste -sd ";" -)
+    LOCAL_CUDA_ARCHS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | grep -E '^[0-9]+\.[0-9]+$' | sort -u | paste -sd ";" -)
     if [ -n "$LOCAL_CUDA_ARCHS" ]; then
         export TORCH_CUDA_ARCH_LIST="$LOCAL_CUDA_ARCHS"
     fi
