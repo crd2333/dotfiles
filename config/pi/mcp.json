@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "video": {
+      "command": "node",
+      "args": [
+        "${HOME_POSIX}/dotfiles/config/pi/mcp/video/index.mjs"
+      ],
+      "enabled": false,
+      "exposure": "direct",
+      "timeout": 300
+    }
+  }
+}

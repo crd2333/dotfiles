@@ -7,7 +7,7 @@ In linux, files with `.` at the beginning are hidden files, some of which are co
 
 ## JSON 配置合并
 
-Pi 的 `settings.json`、`models.json` 和 `extensions/pi-crd233/pi-crd233.json` 不做软链接，由 `merge_json.mjs` 生成实际文件。Linux / Windows 的 setup 脚本都会调用它，也可以单独运行：
+Pi 的 `settings.json`、`models.json`、`mcp.json` 和 `extensions/pi-crd233/pi-crd233.json` 不做软链接，由 `merge_json.mjs` 生成实际文件。Linux / Windows 的 setup 脚本都会调用它，也可以单独运行：
 
 ```bash
 node ~/dotfiles/merge_json.mjs --dry-run
@@ -17,7 +17,7 @@ node ~/dotfiles/merge_json.mjs
 按文件区分两种生成策略：
 
 - `settings.json` 使用 `merge`：目标现有内容 → 公共 JSON → 同目录的 `settings.local.json`，保留 Pi 写入的 `deviceId`、`packages`、`lastChangelogVersion` 等目标独有键。
-- `models.json` 和 `pi-crd233.json` 使用 `replace`：仅由公共 JSON → 同目录的 `*.local.json` 完整生成，不继承目标内容。公共配置或 local 中删除的键会从生成结果中消失，避免 breaking changes 后残留旧结构。
+- `models.json`、`mcp.json` 和 `pi-crd233.json` 使用 `replace`：仅由公共 JSON → 同目录的 `*.local.json` 完整生成，不继承目标内容。公共配置或 local 中删除的键会从生成结果中消失，避免 breaking changes 后残留旧结构。
 
 各层之间对象递归合并，数组和标量整体替换，local 优先级最高。已有的目标软链接会转换为普通文件，不会把生成结果写回受版本控制的源文件。
 
@@ -31,6 +31,26 @@ Antigravity (`agy`) 的 `config/agy/config.json` 与 `config/agy/settings.json` 
 
 Pi 无头子代理配置 `~/.pi/agent-headless` 由 `sync_pi_headless.mjs` 自动维护（Linux / Windows 的 setup 脚本都会调用，支持 `--dry-run`）：它会软链接共享的凭据、模型、包和非交互扩展配置目录，隔离 `sessions/`，并基于本机 `~/.pi/agent/settings.json` + `config/pi/settings-headless.json`（及可选的 `settings-headless.local.json`）生成去除交互式插件的 `settings.json`。
 
+
+## Pi 视频 MCP
+
+Pi 直接通过 Node.js 22+ 运行 [视频客户端](config/pi/mcp/video/index.mjs)，不需要安装依赖或分发脚本副本。公共配置 [mcp.json](config/pi/mcp.json) 默认禁用。要启用，先将已有 MCP 配置迁入对应源文件，再在本机创建被 Git 忽略的 `config/pi/mcp.local.json`：
+
+```json
+{
+  "mcpServers": {
+    "video": {
+      "enabled": true,
+      "env": {
+        "VIDEO_BASE_URL": "https://example.invalid/video",
+        "VIDEO_API_KEY": "<private gateway key>"
+      }
+    }
+  }
+}
+```
+
+运行 `node ~/dotfiles/merge_json.mjs --only=config/pi/mcp.json`，再用 `pi mcp list` 检查。只更新客户端源码时，拉取后在 Pi 中执行 `/reload` 或启动新会话即可。客户端能上传当前用户可读取的文件，只在可信项目中启用。
 
 ## 注意 Notice
 ### zsh

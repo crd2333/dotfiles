@@ -28,7 +28,7 @@
  * replaced by a real file: writing through the link would rewrite the tracked
  * dotfiles file and silently commit live machine state into the repo.
  *
- * Usage: node merge_json.mjs [--dry-run]
+ * Usage: node merge_json.mjs [--dry-run] [--only=config/pi/mcp.json]
  */
 import {
   existsSync,
@@ -53,6 +53,7 @@ const HOME_POSIX = HOME.replace(/\\/g, "/");
 const PAIRS = `
 ${DOTFILES}/config/pi/settings.json|${HOME}/.pi/agent/settings.json|pi|merge
 ${DOTFILES}/config/pi/models.json|${HOME}/.pi/agent/models.json|pi|replace
+${DOTFILES}/config/pi/mcp.json|${HOME}/.pi/agent/mcp.json|pi|replace
 ${DOTFILES}/config/pi/extensions/pi-crd233/pi-crd233.json|${HOME}/.pi/agent/extensions/pi-crd233/pi-crd233.json|pi|replace
 ${DOTFILES}/config/agy/config.json|${HOME}/.gemini/config/config.json|agy;~/.gemini/antigravity-cli|merge
 ${DOTFILES}/config/agy/settings.json|${HOME}/.gemini/antigravity-cli/settings.json|agy;~/.gemini/antigravity-cli|merge
@@ -212,12 +213,14 @@ function mergeEntry(source, target, tool, mode) {
   // Unlink first so the new file is written in place instead of following the
   // link into the dotfiles checkout.
   if (targetIsSymlink) unlinkSync(target);
-  writeFileSync(target, serialized + "\n", "utf8");
+  writeFileSync(target, serialized + "\n", { encoding: "utf8", mode: 0o600 });
   console.log(`[merge] applied: ${target} <- ${source}${hasLocal ? ` + ${localSource}` : ""}${replaced}`);
   return true;
 }
 
 function main() {
+  const only = process.argv.slice(2).find(arg => arg.startsWith("--only="))?.slice(7);
+  let matched = false;
   let ok = true;
   for (const rawLine of PAIRS.split("\n")) {
     const line = rawLine.trim();
@@ -229,9 +232,12 @@ function main() {
       ok = false;
       continue;
     }
+    if (only !== undefined && source !== `${DOTFILES}/${only}`) continue;
+    matched = true;
     if (!mergeEntry(source, target, tool, mode)) ok = false;
   }
-  return ok ? 0 : 1;
+  if (!matched) console.error("[merge] unknown --only source");
+  return ok && matched ? 0 : 1;
 }
 
 process.exit(main());

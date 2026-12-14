@@ -196,3 +196,23 @@ test("merges AGY config and settings with HOME_POSIX expansion while preserving 
     statusLine: { type: "command", command: `node "${home}/.gemini/antigravity-cli/statusline.mjs"`, enabled: true },
   });
 });
+
+test("MCP overlays stay local and removing one clears its secrets", options, t => {
+  const f = fixture(t);
+  const source = join(dirname(f.modelsSource), "mcp.json");
+  const local = join(dirname(source), "mcp.local.json");
+  const target = join(dirname(f.modelsTarget), "mcp.json");
+  const template = JSON.parse(readFileSync(new URL("../config/pi/mcp.json", import.meta.url), "utf8"));
+  f.put(source, template);
+  const video = { ...template.mcpServers.video, args: [join(dirname(source), "mcp/video/index.mjs")] };
+  assert.equal(video.enabled, false);
+  assert.ok(existsSync(new URL("../config/pi/mcp/video/index.mjs", import.meta.url)));
+  f.put(local, { mcpServers: { video: { enabled: true, env: { VIDEO_API_KEY: "test-only" } } } });
+  f.run(["--only=config/pi/mcp.json"]);
+  assert.equal(existsSync(f.modelsTarget), false);
+  assert.deepEqual(f.read(target).mcpServers.video, { ...video, enabled: true, env: { VIDEO_API_KEY: "test-only" } });
+  assert.equal(lstatSync(target).mode & 0o077, 0);
+  rmSync(local);
+  f.run();
+  assert.deepEqual(f.read(target).mcpServers.video, video);
+});
