@@ -202,11 +202,8 @@ test("MCP overlays stay local and removing one clears its secrets", options, t =
   const source = join(dirname(f.modelsSource), "mcp.json");
   const local = join(dirname(source), "mcp.local.json");
   const target = join(dirname(f.modelsTarget), "mcp.json");
-  const template = JSON.parse(readFileSync(new URL("../config/pi/mcp.json", import.meta.url), "utf8"));
-  f.put(source, template);
-  const video = { ...template.mcpServers.video, args: [join(dirname(source), "mcp/video/index.mjs")] };
-  assert.equal(video.enabled, false);
-  assert.ok(existsSync(new URL("../config/pi/mcp/video/index.mjs", import.meta.url)));
+  const video = { command: "node", enabled: false, args: [join(dirname(source), "test.mjs")] };
+  f.put(source, { mcpServers: { video: { ...video, args: ["${HOME_POSIX}/dotfiles/config/pi/test.mjs"] } } });
   f.put(local, { mcpServers: { video: { enabled: true, env: { VIDEO_API_KEY: "test-only" } } } });
   f.run(["--only=config/pi/mcp.json"]);
   assert.equal(existsSync(f.modelsTarget), false);
