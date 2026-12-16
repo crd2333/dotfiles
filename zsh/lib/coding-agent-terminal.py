@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Make bare OSC 8 file links clickable in a VSCode Remote-SSH terminal."""
+"""Make local OSC 8 file links clickable in a VSCode Remote-SSH terminal."""
 
 import os
 import re
@@ -12,46 +12,66 @@ from urllib.parse import quote, quote_from_bytes, unquote_to_bytes
 OSC8 = b"\x1b]8;"
 OSC_END = re.compile(rb"\x07|\x1b\\")
 ST = re.compile(rb"\x1b\\")
-LOCATION = re.compile(rb":\d+(?::\d+)?$")
 SCHEME = re.compile(rb"^[a-zA-Z][a-zA-Z0-9+.-]*:")
-FILE_LINE = re.compile(rb"L([1-9]\d*)(?:-L[1-9]\d*)?")
+# Only local, absolute file targets. Never reinterpret remote or app-specific URLs.
+LOCAL_URI = re.compile(
+    rb"^(?:file:(?://(?:localhost)?)?|(?:vscode|vscode-insiders|cursor|windsurf)://file"
+    rb"|sandbox:(?=/mnt/))(?=/(?!/))", re.I)
+# Codex accepts both :line:column and #LlineCcolumn. Open ranges at their start.
+LOCATION = re.compile(rb"(:\d+(?::\d+)?)(?:(?:-|\xe2\x80\x93)\d+(?::\d+)?)?\Z")
+FILE_LINE = re.compile(rb"L([1-9]\d*)(?:C([1-9]\d*))?(?:-L[1-9]\d*(?:C[1-9]\d*)?)?")
 
 
 class LinkRewriter:
-    def __init__(self, host, cwd=None, *, file_uris=False):
+    def __init__(self, host, cwd=None):
         self.base = ("vscode://vscode-remote/ssh-remote+" + quote(host, safe="")).encode()
         self.cwd = os.fsencode(cwd) if cwd is not None else os.getcwdb()
-        self.file_uris = file_uris
         self.pending = b""
         self.string_end = None
 
     def editor_uri(self, path, suffix):
         return self.base + quote_from_bytes(path, safe="/").encode() + suffix
 
+    def resolve(self, path, fragment=b""):
+        if not path or path.startswith(b"//") or SCHEME.match(path):
+            return None
+        if path.startswith(b"~/"):
+            path = os.path.expanduser(path)
+        path = os.path.abspath(os.path.join(self.cwd, path))
+        if os.path.isfile(path):
+            line = FILE_LINE.fullmatch(fragment)
+            suffix = b":1"
+            if line:
+                suffix = b":" + line[1] + (b":" + line[2] if line[2] else b"")
+            return self.editor_uri(path, suffix)
+        # A literal filename (including colons) wins over a source location.
+        location = LOCATION.search(path)
+        if location and os.path.isfile(path[:location.start()]):
+            return self.editor_uri(path[:location.start()], location[1])
+        return None
+
     def target(self, target):
-        if self.file_uris and target.startswith(b"file:///"):
-            path, _, fragment = target[len(b"file://"):].partition(b"#")
+        uri = LOCAL_URI.match(target)
+        if uri:
+            path, _, fragment = target[uri.end():].partition(b"#")
             path = unquote_to_bytes(path.partition(b"?")[0])
-            if not path.startswith(b"//") and os.path.isfile(path):
-                # agy uses GitHub-style line fragments, optionally with a range.
-                line = FILE_LINE.fullmatch(fragment)
-                return self.editor_uri(path, b":" + line[1] if line else b":1")
-            return target
-        if target.startswith(b"//"):
-            return target
-        candidates = [target]
-        if b"#" in target:
-            # Prefer literal filenames containing '#'; editor opens ignore URL fragments.
-            candidates.append(target.partition(b"#")[0])
-        for candidate in candidates:
-            location = LOCATION.search(candidate)
-            path = candidate[:location.start()] if location else candidate
-            if not path or SCHEME.match(path):
+            if uri.group().lower() == b"sandbox:" and not os.path.normpath(path).startswith(b"/mnt/"):
                 return target
-            # Relative Markdown links use the same starting directory as the agent.
-            path = os.path.abspath(os.path.join(self.cwd, path))
-            if os.path.isfile(path):
-                return self.editor_uri(path, location.group() if location else b":1")
+            return self.resolve(path, fragment) or target
+        if target.startswith(b"//") or SCHEME.match(target):
+            return target
+        # Bare Markdown paths can contain literal '#', '?' and percent escapes.
+        literal = self.resolve(target)
+        if literal:
+            return literal
+        path, sep, fragment = target.partition(b"#")
+        if sep:
+            original = self.resolve(path, fragment)
+            if original:
+                return original
+        if b"%" in path or b"?" in path:
+            decoded = unquote_to_bytes(path.partition(b"?")[0])
+            return self.resolve(decoded, fragment) or target
         return target
 
     def feed(self, data):
@@ -112,8 +132,7 @@ class LinkRewriter:
 
 
 def main():
-    rewriter = LinkRewriter(os.environ["VSCODE_SSH_HOST"],
-                            file_uris=os.path.basename(sys.argv[1]) == "agy")
+    rewriter = LinkRewriter(os.environ["VSCODE_SSH_HOST"])
     # script handles raw input, signals, window resizing and terminal restoration.
     command = "exec " + shlex.join(sys.argv[1:])
     with subprocess.Popen(

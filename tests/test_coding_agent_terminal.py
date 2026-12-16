@@ -14,6 +14,7 @@ import termios
 import time
 import unittest
 import fcntl
+from unittest.mock import patch
 from urllib.parse import quote_from_bytes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -149,23 +150,53 @@ class LinkTests(unittest.TestCase):
         rewriter = module.LinkRewriter("yq31", cwd=self.temp.name)
         self.assertEqual(rewriter.target(b"https://example.com"), b"https://example.com")
 
-    def test_agy_file_uris_preserve_path_and_start_line(self):
-        file_uri = b"file://" + quote_from_bytes(self.path, safe="/").encode()
-        for fragment, suffix in ((b"", b":1"), (b"#L3", b":3"), (b"#L10-L20", b":10")):
-            rewriter = module.LinkRewriter("yq31", file_uris=True)
-            source = link(file_uri + fragment, params=b"id=agy")
-            output = b"".join(rewriter.feed(bytes([c])) for c in source) + rewriter.finish()
-            self.assertEqual(output, link(self.uri + suffix, params=b"id=agy"))
-        self.assertEqual(self.rewrite([link(file_uri)]), link(file_uri))
+    def test_local_file_and_editor_uris_for_all_agents(self):
+        encoded = quote_from_bytes(self.path, safe="/").encode()
+        for prefix in (b"file://", b"file:", b"file://localhost", b"vscode://file",
+                       b"vscode-insiders://file", b"cursor://file", b"windsurf://file"):
+            for suffix, expected in ((b"", b":1"), (b"#L3", b":3"), (b"#L10-L20", b":10"),
+                                     (b"?view=1#L8C2-L9C5", b":8:2"), (b":42:7", b":42:7")):
+                with self.subTest(prefix=prefix, suffix=suffix):
+                    source = link(prefix + encoded + suffix, params=b"id=42")
+                    self.assertEqual(self.rewrite([bytes([c]) for c in source]),
+                                     link(self.uri + expected, params=b"id=42"))
 
-    def test_agy_leaves_nonlocal_or_missing_file_uris_unchanged(self):
-        rewriter = module.LinkRewriter("yq31", file_uris=True)
-        for target in (b"file://other-host" + self.path, b"file:///missing/file#L3"):
-            self.assertEqual(rewriter.target(target), target)
+    def test_sandbox_only_maps_existing_mounted_files(self):
+        # Do not require a writable /mnt on the test machine.
+        with patch.object(module.os.path, "isfile", side_effect=lambda p: p in (b"/mnt/data/a b", b"/tmp/a")):
+            self.assertEqual(self.rewrite([link(b"sandbox:/mnt/data/a%20b#L5")]),
+                             link(b"vscode://vscode-remote/ssh-remote+yq31/mnt/data/a%20b:5"))
+            for target in (b"sandbox:/mnt/missing", b"sandbox:/tmp/a", b"sandbox:/mnt/%2e%2e/tmp/a",
+                           b"sandbox://host/mnt/data/a%20b"):
+                self.assertEqual(self.rewrite([link(target)]), link(target))
+
+    def test_markdown_locations_and_encoded_paths(self):
+        rewriter = module.LinkRewriter("yq31", cwd=self.temp.name)
+        name = quote_from_bytes(os.fsencode(self.file.name)).encode()
+        for suffix, expected in ((b"#L2C4", b":2:4"), (b"#L2-L5", b":2"), (b":4-9", b":4"),
+                                 (b":4:2-8:5", b":4:2"), (":4–8".encode(), b":4")):
+            self.assertEqual(rewriter.target(name + suffix), self.uri + expected)
+        with patch.dict(os.environ, HOME=self.temp.name):
+            self.assertEqual(rewriter.target(b"~/" + name + b"#L12"), self.uri + b":12")
+
+    def test_literal_filename_precedes_markdown_decoding(self):
+        for name in (b"a%20b", b"a b", b"a#L10", b"a:10", b"a"):
+            (Path(self.temp.name) / os.fsdecode(name)).touch()
+        rewriter = module.LinkRewriter("yq31", cwd=self.temp.name)
+        for name in (b"a%20b", b"a#L10", b"a:10"):
+            # Explicitly relative: a bare a:10 would be a URI with scheme a.
+            self.assertTrue(rewriter.target(b"./" + name).endswith(b"/" + quote_from_bytes(name).encode() + b":1"))
+
+    def test_remote_and_application_uris_preserved_even_for_existing_paths(self):
+        encoded = quote_from_bytes(self.path, safe="/").encode()
+        for prefix in (b"file://other-host", b"file:///", b"vscode://vscode-remote/ssh-remote+elsewhere",
+                       b"vscode://settings", b"cursor://agent", b"https://example.com", b"custom:"):
+            self.assertEqual(self.rewrite([link(prefix + encoded)]), link(prefix + encoded))
 
     def test_other_targets_remain_identical(self):
-        for target in (b"https://example.com/a?q=1", b"file:///tmp/a", b"relative/a.png",
-                       b"//example.com/a", os.fsencode(self.temp.name), b"/missing/file", b""):
+        missing = os.fsencode(self.temp.name) + b"/missing"
+        for target in (b"https://example.com/a?q=1", b"file://" + missing + b"#L3", b"relative/a.png",
+                       b"//example.com/a", os.fsencode(self.temp.name), missing, b""):
             source = link(target)
             self.assertEqual(self.rewrite([bytes([c]) for c in source]), source)
 
@@ -276,9 +307,28 @@ class ShellTests(unittest.TestCase):
         return json.loads(next(line for line in reversed(output.splitlines()) if line.startswith("[")))
 
     def test_interactive_launch_and_argument_preservation(self):
+        # Exercise argument forwarding independently of the user's default agent.
+        self.env["AGY_DEFAULT_AGENT"] = ""
         for command in ("pi", "claude", "codex", "opencode", "agy"):
             result = self.run_shell(command + " 'a b' 'quote\"value'", tty=True)
             self.assertEqual(result[:2], ["python3", [str(WRAPPER), command, "a b", 'quote"value']])
+
+    def test_agy_default_agent_and_overrides(self):
+        home = self.bin / "home"
+        agents = home / ".gemini/config/agents"
+        agents.mkdir(parents=True)
+        (agents / "main.md").touch()
+        self.env["HOME"] = str(home)
+        self.env.pop("AGY_DEFAULT_AGENT", None)
+        for command, env, expected in (
+            ("agy 'a b'", {}, ["--agent", "main", "a b"]),
+            ("agy --agent other 'a b'", {}, ["--agent", "other", "a b"]),
+            ("agy 'a b'", {"AGY_DEFAULT_AGENT": ""}, ["a b"]),
+            ("agy --agent '' 'a b'", {}, ["--agent", "", "a b"]),
+        ):
+            with self.subTest(command=command, env=env):
+                result = self.run_shell(command, tty=True, **env)
+                self.assertEqual(result[:2], ["python3", [str(WRAPPER), "agy", *expected]])
 
     def test_bypass_without_tty_vscode_or_host(self):
         self.assertEqual(self.run_shell("pi 'a b'")[:2], ["pi", ["a b"]])
