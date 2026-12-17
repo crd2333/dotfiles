@@ -1,6 +1,6 @@
 {
-  "defaultProvider": "aio-mmx",
-  "defaultModel": "minimax-m4",
+  "defaultProvider": "aio",
+  "defaultModel": "gpt-6.3-astra",
   "defaultThinkingLevel": "high",
   "cacheWarming": "idle",
   "defaultTools": ["+codemode", "+tool_search"],

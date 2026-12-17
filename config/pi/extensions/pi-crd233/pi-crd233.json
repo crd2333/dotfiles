@@ -164,7 +164,7 @@
     "models": {
       "explore": [
         {
-          "model": "aio-mmx/minimax-m4",
+          "model": "aio-ds/deepseek-v4.1-flash",
           "thinkingLevel": "high"
         }
       ],
@@ -182,7 +182,7 @@
       ],
       "implement": [
         {
-          "model": "aio/gpt-6.2-sol",
+          "model": "aio/gpt-6.3-astra",
           "thinkingLevel": "xhigh"
         }
       ]
@@ -238,45 +238,15 @@
     "rules": [
       {
         "match": {
-          "modelIdRegex": "^gpt-5\\.6(?:-|$)"
-        },
-        "prompt": "gpt-5.6.md"
-      },
-      {
-        "match": {
-          "modelIdRegex": "^glm-5\\.3(?:-|$)"
-        },
-        "prompt": "glm-5.3.md"
-      },
-      {
-        "match": {
           "modelIdRegex": "^deepseek-v4\\.1-flash(?:-|$)"
         },
         "prompt": "deepseek-v4.1-flash.md"
       },
       {
         "match": {
-          "modelIdRegex": "^gpt-6-astra(?:-|$)"
+          "modelIdRegex": "^gpt-6\\.3-astra(?:-|$)"
         },
-        "prompt": "gpt-6.md"
-      },
-      {
-        "match": {
-          "modelIdRegex": "^gpt-6\\.1-sol(?:-|$)"
-        },
-        "prompt": "gpt-6.md"
-      },
-      {
-        "match": {
-          "modelIdRegex": "^gpt-6\\.2-astra(?:-|$)"
-        },
-        "prompt": "gpt-6.2.md"
-      },
-      {
-        "match": {
-          "modelIdRegex": "^gpt-6\\.2-sol(?:-|$)"
-        },
-        "prompt": "gpt-6.2.md"
+        "prompt": "gpt-6.3.md"
       }
     ]
   },
@@ -290,12 +260,12 @@
   },
   "explain": {
     "prompt": "{sourceModel} 的上一条答复讲得太简略。请用用户的语言重新讲一遍：先说最重要的结论，再补上理解它所必需的背景和理由。如果用户附了追问，则针对追问进行回答。",
-    "model": "aio-mmx/minimax-m4",
+    "model": "aio-ds/deepseek-v4.1-flash",
     "thinkingLevel": "high",
     "history": "restore"
   },
   "friction": {
-    "model": "aio-mmx/minimax-m4",
+    "model": "aio-ds/deepseek-v4.1-flash",
     "thinkingLevel": "high"
   },
   "sessionTitle": {
