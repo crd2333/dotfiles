@@ -35,6 +35,7 @@
         "supportsToolSearch": true,
         "supportsMidConvoSystemMessages": true,
         "responsesInstructionsPlaceholder": true,
+        "responsesWebSearch": true,
         "remoteCompaction": {
           "protocol": "v2"
         }
