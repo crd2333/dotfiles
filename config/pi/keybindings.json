@@ -1,4 +1,5 @@
 {
   "app.clear": [],
-  "app.model.cycleForward": []
+  "app.model.cycleForward": [],
+  "app.message.copy": ["ctrl+c", "ctrl+x"]
 }

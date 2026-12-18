@@ -110,9 +110,11 @@ const window = s.context_window;
 const compactPending = await readConversationCompactPending(stateDir, id) ?? transcriptPending;
 const pct = compactPending ? undefined : window?.used_percentage;
 const used = Number.isFinite(pct) ? `${pct.toFixed(1)}%` : '~';
-const context = window?.context_window_size > 0
-  ? `${used}/${new Intl.NumberFormat('en', { notation: 'compact' }).format(window.context_window_size)}`
-  : '';
+// AGY uses total input, not the last request's billed tokens, for this percentage.
+const { total_input_tokens: tokens, used_percentage: progress } = window ?? {};
+const ceiling = tokens > 0 && progress > 0 ? Math.round(tokens * 100 / progress) : 0;
+const size = ceiling ? new Intl.NumberFormat('en', { notation: 'compact' }).format(ceiling) : '?';
+const context = window?.context_window_size > 0 || ceiling ? `${used}/${size}` : '';
 const { input_tokens: input, cache_read_input_tokens: cacheRead, cache_creation_input_tokens: cacheWrite = 0 } = window?.current_usage ?? {};
 const latest = [input, cacheRead, cacheWrite].every(tokenCount) ? rate(cacheRead, input + cacheRead + cacheWrite) : '';
 const cache = [latest, lifetime && `Σ${lifetime}`].filter(Boolean).join('/');

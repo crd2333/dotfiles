@@ -26,7 +26,7 @@ function render(current_usage, terminal_width = 80, { home = emptyHome, ansi = f
   const input = JSON.stringify({
     terminal_width,
     conversation_id: id,
-    context_window: { context_window_size: 1048576, used_percentage: 1.86, current_usage },
+    context_window: { context_window_size: 1048576, total_input_tokens: 9600, used_percentage: 1.875, current_usage },
     cycle_mode: 'accept-edits',
     model: { display_name: 'Gemini 4 Neon (High)', effort: 'high' },
     ...fields,
@@ -49,8 +49,25 @@ test('shows the latest prompt cache hit rate and counts cache writes as input', 
   assert.doesNotMatch(render(null), /CH/);
 });
 
+test('derives the live ceiling from total input, not billed usage or raw capacity', () => {
+  const context_window = {
+    context_window_size: 1048576, total_input_tokens: 81989, used_percentage: 16.0134765625,
+    current_usage: { input_tokens: 2658, cache_read_input_tokens: 74068, output_tokens: 792 },
+  };
+  assert.match(render(null, 100, { context_window }), /^16\.0%\/512K/);
+  context_window.total_input_tokens = 7042;
+  context_window.used_percentage = 2.7507812499999997;
+  assert.match(render(null, 100, { context_window }), /^2\.8%\/256K/);
+  context_window.total_input_tokens = 160000;
+  context_window.used_percentage = 25;
+  assert.match(render(null, 100, { model: { display_name: 'Other' }, context_window }), /^25\.0%\/640K/);
+  context_window.total_input_tokens = 0;
+  context_window.used_percentage = 0;
+  assert.match(render(null, 100, { context_window }), /^0\.0%\/\?/);
+});
+
 test('keeps context and the full session ID ahead of optional stats', () => {
-  const essentials = `1.9%/1M · ${id}`;
+  const essentials = `1.9%/512K · ${id}`;
   const fields = { cost: { total_usd: 0.031 }, quota: { 'gemini-weekly': { remaining_fraction: 0.2 } }, env: { AGY_STATUSLINE_NO_SNAPSHOT: '1' } };
   assert.equal(render(usage, essentials.length, fields), essentials);
 });
@@ -67,7 +84,7 @@ test('weights cache usage from one native log and displays fields in the request
 
   writeFileSync(join(logs, 'transcript.jsonl'), [step(9000, 0), step(100, 1900, { cache_creation_input_tokens: 1000 }), '{"source":'].join('\n'));
   const rendered = render(usage, 150, { ...fields, transcript_path: full, cost: { total_usd: 0.031, estimated: true } });
-  assert.ok(rendered.startsWith(`~${sep}project · Cache audit · 1.9%/1M · CH85.2%/Σ15.8% · ~$0.031 · ${id}`), rendered);
+  assert.ok(rendered.startsWith(`~${sep}project · Cache audit · 1.9%/512K · CH85.2%/Σ15.8% · ~$0.031 · ${id}`), rendered);
   assert.match(rendered, /Gemini 4 Neon · high$/);
   assert.match(render(usage, 150, fields), /CH85\.2%\/Σ15\.8% · ~\$0\.031/);
 });
@@ -77,7 +94,7 @@ test('shows an unknown percentage until a model reports usage after compaction',
   const transcript = join(home, 'transcript.jsonl');
   const before = { source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE', input_tokens: 15000, cache_read_tokens: 450000 };
   const checkpoint = { source: 'SYSTEM', type: 'CHECKPOINT', input_tokens: 465000, cache_read_tokens: 0, output_tokens: 3772 };
-  const fields = { home, transcript_path: transcript, context_window: { context_window_size: 512000, used_percentage: 91.2 } };
+  const fields = { home, transcript_path: transcript, context_window: { context_window_size: 1048576, total_input_tokens: 466944, used_percentage: 91.2 } };
   const write = (...steps) => writeFileSync(transcript, steps.map(step => JSON.stringify(step)).join('\n'));
 
   write(before, { ...checkpoint, status: 'RUNNING' });
@@ -88,7 +105,7 @@ test('shows an unknown percentage until a model reports usage after compaction',
   assert.match(render(null, 120, fields), /^~\/512K · CHΣ96\.8%/);
 
   write(before, done, { ...before, input_tokens: 20000, cache_read_tokens: 0 });
-  const updated = { ...fields, context_window: { ...fields.context_window, used_percentage: 4.0 } };
+  const updated = { ...fields, context_window: { ...fields.context_window, total_input_tokens: 20480, used_percentage: 4.0 } };
   assert.match(render(null, 120, updated), /^4\.0%\/512K · CHΣ92\.8%/);
 });
 
@@ -104,28 +121,29 @@ test('detects a completed SQLite checkpoint without a transcript and waits for f
   const modelUsage = Buffer.from('4a0328b960', 'hex');
   const fields = {
     home, cost: { total_usd: 10.527 },
-    context_window: { context_window_size: 1048576, used_percentage: 39.9, current_usage: usage },
+    context_window: { context_window_size: 1048576, total_input_tokens: 204288, used_percentage: 39.9, current_usage: usage },
   };
   const line = () => render(usage, 120, fields);
   insert.run(305, 15, 3, modelUsage);
   insert.run(306, 23, 1, modelUsage);
-  assert.match(line(), /^39\.9%\/1M/);
+  assert.match(line(), /^39\.9%\/512K/);
 
   setStatus.run(3, 306);
-  assert.match(line(), /^~\/1M · CH85\.2% · \$10\.527/);
+  assert.match(line(), /^~\/512K · CH85\.2% · \$10\.527/);
   insert.run(307, 132, 3, modelUsage);
   insert.run(308, 15, 3, null);
   insert.run(309, 15, 1, modelUsage);
-  assert.match(line(), /^~\/1M/);
+  assert.match(line(), /^~\/512K/);
 
   setStatus.run(3, 309);
   delete fields.context_window.used_percentage;
-  assert.match(line(), /^~\/1M/);
+  assert.match(line(), /^~\/\?/);
+  fields.context_window.total_input_tokens = 20480;
   fields.context_window.used_percentage = 4.0;
-  assert.match(line(), /^4\.0%\/1M/);
+  assert.match(line(), /^4\.0%\/512K/);
 
   insert.run(310, 23, 3, null);
-  assert.match(line(), /^~\/1M/);
+  assert.match(line(), /^~\/512K/);
 });
 
 test('prefers native USD or the DB over the transcript and refreshes on WAL and config changes', (t) => {
@@ -164,7 +182,7 @@ test('prefers native USD or the DB over the transcript and refreshes on WAL and 
 
   insert.run(step);
   writeFileSync(transcript, JSON.stringify({ source: 'SYSTEM', type: 'CHECKPOINT', status: 'DONE' }));
-  assert.match(render(null, 150, fields), /^~\/1M · ~\$0\.031 · /);
+  assert.match(render(null, 150, fields), /^~\/512K · ~\$0\.031 · /);
 
   rmSync(override);
   assert.match(render(usage, 150, fields), / · ~\$0\.062 · /);
