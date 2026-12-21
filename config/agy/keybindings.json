@@ -39,5 +39,7 @@
   "vim.insert.insert_newline": ["alt+enter", "ctrl+j", "enter", "shift+enter"],
   "vim.insert.submit": ["ctrl+enter", "ctrl+s"],
   "vim.normal.submit": ["ctrl+enter", "ctrl+s"],
-  "voice.start_dictation": ["f5"]
+  "voice.start_dictation": ["f5"],
+  "agent_view.focus_left": [],
+  "agent_view.focus_right": []
 }
