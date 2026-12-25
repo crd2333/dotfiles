@@ -144,6 +144,12 @@ if (Test-Installed node) {
         Write-Yellow "Failed to merge JSON configs ($($_.Exception.Message))"
     }
     try {
+        node (Join-Path $Dotfiles 'merge_toml.mjs')
+        if ($LASTEXITCODE -ne 0) { Write-Yellow "Failed to merge TOML configs" }
+    } catch {
+        Write-Yellow "Failed to merge TOML configs ($($_.Exception.Message))"
+    }
+    try {
         node (Join-Path $Dotfiles 'sync_pi_headless.mjs')
         if ($LASTEXITCODE -ne 0) { Write-Yellow "Failed to sync Pi headless profile" }
     } catch {

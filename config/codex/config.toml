@@ -1,0 +1,47 @@
+model_provider = "aio"
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"
+approval_policy = "never"
+sandbox_mode = "danger-full-access"
+hide_agent_reasoning = true
+web_search = "live"
+
+[tui]
+status_line = [
+  "current-dir",
+  "git-branch",
+  "thread-title",
+  "context-used",
+  "context-window-size",
+  "estimated-thread-cost",
+  "thread-id",
+  "model-with-reasoning",
+  "fast-mode",
+]
+
+[features]
+goals = true
+hooks = true
+remote_connections = true
+remote_control = true
+
+[model_providers.aio]
+name = "aio"
+base_url = "http://127.0.0.1:37123/v1"
+wire_api = "responses"
+requires_openai_auth = false
+
+[model_providers.aio-ds]
+name = "aio-ds"
+base_url = "http://127.0.0.1:37123/deepseek/v1"
+wire_api = "responses"
+requires_openai_auth = false
+experimental_bearer_token = "aio"
+
+[mcp_servers.crd233_session]
+command = "node"
+args = ["${HOME_POSIX}/.gemini/config/plugins/agent-crd233/src/mcp-server.mjs", "--host", "codex"]
+
+[mcp_servers.crd233_pi]
+command = "node"
+args = ["${HOME_POSIX}/.gemini/config/plugins/agent-crd233/src/subagent-server.mjs", "--host", "codex"]

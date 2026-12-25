@@ -122,9 +122,10 @@ done <<< "$PAIRS"
 # is merged instead of symlinked.
 if command -v node >/dev/null 2>&1; then
   node "$DOTFILES/merge_json.mjs" || printf "%b\n" "${YELLOW}Warning:${RESET} Failed to merge JSON configs"
+  node "$DOTFILES/merge_toml.mjs" || printf "%b\n" "${YELLOW}Warning:${RESET} Failed to merge TOML configs"
   node "$DOTFILES/sync_pi_headless.mjs" || printf "%b\n" "${YELLOW}Warning:${RESET} Failed to sync Pi headless profile"
 else
-  printf "%b\n" "${YELLOW}Warning:${RESET} node not detected, skipping JSON config merge and Pi headless sync"
+  printf "%b\n" "${YELLOW}Warning:${RESET} node not detected, skipping config merge and Pi headless sync"
 fi
 
 printf "%b\n" "${GREEN}Symlink setup completed!${RESET}"
