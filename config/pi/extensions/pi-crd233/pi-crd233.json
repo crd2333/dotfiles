@@ -274,5 +274,10 @@
     "everyTokens": 400000,
     "everyTurns": 8,
     "prompt": "总结本次对话的整体主题和当前关注点，用中文生成一个简明的会话标题。"
+  },
+  "promptSuggestion": {
+    "enabled": true,
+    "mode": "fork",
+    "thinkingLevel": "low"
   }
 }

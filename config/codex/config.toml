@@ -45,3 +45,7 @@ args = ["${HOME_POSIX}/.gemini/config/plugins/agent-crd233/src/mcp-server.mjs", 
 [mcp_servers.crd233_pi]
 command = "node"
 args = ["${HOME_POSIX}/.gemini/config/plugins/agent-crd233/src/subagent-server.mjs", "--host", "codex"]
+
+[mcp_servers.crd233_video]
+command = "node"
+args = ["${HOME_POSIX}/.gemini/config/plugins/agent-crd233/src/video-server.mjs", "--host", "codex"]
