@@ -435,6 +435,9 @@ agy-stats() {
 pi() { _coding_agent_in_vscode pi "$@"; }
 claude() { _coding_agent_in_vscode claude "$@"; }
 
+# Open saved Pi sessions in the current VS Code window via Pendant.
+[[ -f "$ZSH/lib/pendant.zsh" ]] && source "$ZSH/lib/pendant.zsh"
+
 # Recover stranded coding-agent terminals on Linux.
 [[ -f "$ZSH/lib/recover-terminal.zsh" ]] && source "$ZSH/lib/recover-terminal.zsh"
 

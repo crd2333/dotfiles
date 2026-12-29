@@ -63,7 +63,8 @@ export default function (pi: ExtensionAPI) {
       return {
         dispose: footer.onBranchChange(() => tui.requestRender()),
         invalidate() {},
-        render(width) {
+        render(columns) {
+          const width = Math.max(0, columns - 8);
           const model = ctx.model;
           const currentLeaf = session.getLeafId();
           const historyChanged = !summary || leaf !== currentLeaf;
