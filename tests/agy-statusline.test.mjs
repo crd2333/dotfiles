@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -259,4 +259,50 @@ test('records quota changes even when clipped, deduplicates, and supports opting
   assert.equal(snapshots().length, 1);
   render(usage, 80, fields);
   assert.deepEqual(snapshots().map((s) => s.buckets['gemini-weekly'].rem), [0.6, 0.011]);
+});
+
+test('reuses unchanged totals, handles appends, partial records and rewrites without caching text', (t) => {
+  const home = tempHome(t);
+  const transcript = join(home, 'transcript.jsonl');
+  const cache = join(stateDir(home), '.agy-statusline-usage-cache.json');
+  const line = () => render(null, 150, { home, transcript_path: transcript });
+  const row = (input_tokens, cache_read_tokens) => JSON.stringify({
+    source: 'MODEL', status: 'DONE', content: 'private transcript text', input_tokens, cache_read_tokens,
+  }) + '\n';
+  writeFileSync(transcript, row(100000, 0));
+  const first = line();
+  assert.match(first, /CHΣ0\.0% · ~\$0\.300/);
+  const before = statSync(cache, { bigint: true });
+  assert.equal(line(), first);
+  assert.equal(statSync(cache, { bigint: true }).ino, before.ino);
+  assert.doesNotMatch(readFileSync(cache, 'utf8'), /private transcript text/);
+  appendFileSync(transcript, row(100000, 0));
+  assert.match(line(), /CHΣ0\.0% · ~\$0\.600/);
+  appendFileSync(transcript, '{"source":"SYSTEM","type":"CHECKPOINT","status":');
+  assert.match(line(), /^1\.9%\/512K/);
+  appendFileSync(transcript, '"DONE"}\n');
+  assert.match(line(), /^~\/512K/);
+  appendFileSync(transcript, row(0, 200000));
+  assert.match(line(), /^1\.9%\/512K · CHΣ50\.0%/);
+  writeFileSync(transcript, row(0, 100000).repeat(6)); // Longer, but not an append.
+  assert.match(line(), /CHΣ100\.0%/);
+  writeFileSync(cache, '{');
+  assert.match(line(), /CHΣ100\.0%/);
+  writeFileSync(transcript, row(100000, 0));
+  assert.equal(line(), first);
+});
+
+test('recalculates fallback prices after native cost disappears or pricing changes', (t) => {
+  const home = tempHome(t);
+  const transcript = join(home, 'transcript.jsonl');
+  const row = JSON.stringify({ source: 'MODEL', input_tokens: 100000, cache_read_tokens: 0 }) + '\n';
+  const line = (cost) => render(null, 150, { home, transcript_path: transcript, cost });
+  writeFileSync(transcript, row);
+  assert.match(line({ total_usd: 2 }), / · \$2\.000/);
+  assert.match(line(), /~\$0\.300/);
+  appendFileSync(transcript, row);
+  assert.match(line({ total_usd: 3 }), / · \$3\.000/);
+  assert.match(line(), /~\$0\.600/);
+  writeFileSync(join(stateDir(home), 'usage-config.json'), JSON.stringify({ pricing: { 'gemini-4-neon': { input: 10 } } }));
+  assert.match(line(), /~\$2\.000/);
 });

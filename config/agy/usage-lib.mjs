@@ -22,7 +22,7 @@ const MAX_DEPTH = 8;
 const DAY_MS = 86_400_000;
 const SEVEN_DAYS_MS = 7 * DAY_MS;
 const CACHE_VERSION = 3;
-const STATUSLINE_COST_CACHE_MAX = 32;
+const STATUSLINE_CACHE_MAX = 32;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 const VARIANT_SUFFIX = /(?:-(?:tiered|trial|minimal|low|medium|high|xhigh|max))+$/;
@@ -418,7 +418,7 @@ export async function readConversationCompactPending(stateDir, conversationId) {
       db.close();
     }
   } catch {
-    return null; // No readable native state; the caller can check the transcript.
+    return undefined; // Transient read failure: fall back to the transcript without caching.
   }
 }
 
@@ -502,6 +502,30 @@ function writeAtomic(file, content) {
 
 const configHash = (...fields) => createHash('sha256').update(JSON.stringify(fields)).digest('hex');
 
+export function readStatusCache(cacheFile) {
+  const cache = Object.create(null);
+  try {
+    const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'));
+    if (parsed?.v === CACHE_VERSION) Object.assign(cache, parsed.items);
+  } catch {
+    // Missing or invalid cache.
+  }
+  return cache;
+}
+
+export function saveStatusCache(cacheFile, cache) {
+  const keys = Object.keys(cache);
+  if (keys.length > STATUSLINE_CACHE_MAX) {
+    keys.sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));
+    for (const oldKey of keys.slice(0, keys.length - STATUSLINE_CACHE_MAX)) delete cache[oldKey];
+  }
+  try {
+    writeAtomic(cacheFile, JSON.stringify({ v: CACHE_VERSION, items: cache }));
+  } catch {
+    // Non-fatal cache write error.
+  }
+}
+
 // Cached by DB + WAL signature and all config fields that affect equivalent USD.
 export async function readSingleConversationCost(stateDir, conversationId, config = BASE_CONFIG) {
   if (!conversationId || !/^[A-Za-z0-9._-]+$/.test(conversationId)) return null;
@@ -510,13 +534,7 @@ export async function readSingleConversationCost(stateDir, conversationId, confi
   if (!sig) return null;
 
   const cacheFile = join(stateDir, '.agy-statusline-cost-cache.json');
-  const cache = Object.create(null);
-  try {
-    const parsed = JSON.parse(readFileSync(cacheFile, 'utf8'));
-    if (parsed?.v === CACHE_VERSION) Object.assign(cache, parsed.items);
-  } catch {
-    // Missing or invalid cache.
-  }
+  const cache = readStatusCache(cacheFile);
 
   const { pricing, datedPricing, contextTierThreshold, modelAliases, modelMatchers } = config;
   const hash = configHash(pricing, datedPricing, contextTierThreshold, modelAliases, modelMatchers);
@@ -533,17 +551,7 @@ export async function readSingleConversationCost(stateDir, conversationId, confi
   }
 
   cache[conversationId] = { key: sig.key, pricing: hash, usd, requests: rows.length, at: Date.now() };
-  const keys = Object.keys(cache);
-  if (keys.length > STATUSLINE_COST_CACHE_MAX) {
-    keys.sort((a, b) => (cache[a]?.at ?? 0) - (cache[b]?.at ?? 0));
-    for (const oldKey of keys.slice(0, keys.length - STATUSLINE_COST_CACHE_MAX)) delete cache[oldKey];
-  }
-  try {
-    writeAtomic(cacheFile, JSON.stringify({ v: CACHE_VERSION, items: cache }));
-  } catch {
-    // Non-fatal cache write error.
-  }
-
+  saveStatusCache(cacheFile, cache);
   return { usd, requests: rows.length };
 }
 
