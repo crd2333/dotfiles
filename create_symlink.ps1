@@ -48,6 +48,7 @@ $npmrcWin = if (Test-Path -LiteralPath 'D:\NodeJS') {
 #   candidates are ;-separated command names and/or absolute paths (%VAR% expanded)
 $Pairs = @"
 $Dotfiles\.gitconfig|$Home\.gitconfig|
+$Dotfiles\config\git\gh.inc|$Home\.config\git\gh.inc|gh|
 $Dotfiles\.condarc|$Home\.condarc|conda|conda;%USERPROFILE%\miniconda3;%USERPROFILE%\anaconda3;%USERPROFILE%\Miniconda3;%USERPROFILE%\Anaconda3;D:\MiniConda;C:\miniconda3;C:\ProgramData\miniconda3
 $npmrcWin|$Home\.npmrc|node|node;nvm;npm
 $Dotfiles\.wslconfig|$Home\.wslconfig|wsl|wsl;wsl.exe

@@ -33,6 +33,7 @@ $DOTFILES/bash/.bashrc|$HOME/.bashrc||
 $DOTFILES/bash/.profile|$HOME/.profile||
 $DOTFILES/.tmux.conf|$HOME/.tmux.conf|tmux|
 $DOTFILES/.gitconfig|$HOME/.gitconfig||
+$DOTFILES/config/git/gh.inc|$HOME/.config/git/gh.inc|gh|
 $DOTFILES/.condarc|$HOME/.condarc|conda|conda;$HOME/miniconda3;$HOME/anaconda3;/opt/miniconda3;/opt/anaconda3;/opt/conda
 $DOTFILES/npm/npmrc|$HOME/.config/npm/npmrc|npm|npm;node
 $DOTFILES/config/btop/btop.conf|$HOME/.config/btop/btop.conf|btop|
