@@ -5,6 +5,11 @@ pendant-open() {
         return 2
     fi
 
+    if [[ -z $VSCODE_IPC_HOOK_CLI ]]; then
+        print -u2 '请在 VS Code Remote 集成终端内运行 pendant-open'
+        return 1
+    fi
+
     local root=${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/sessions
     local -a files
     local uri
@@ -18,5 +23,11 @@ pendant-open() {
         "vscode://cdervis.vscode-pi/notification?" +
         new URLSearchParams({session: process.argv[1]})
     ' "$files[1]") || return 1
-    code --openExternal "$uri"
+    local output
+    output=$(code --openExternal "$uri" 2>&1) || { print -ru2 -- "$output"; return 1; }
+    if [[ -n $output ]]; then
+        print -ru2 -- "$output"
+        return 1
+    fi
+    print '已向 Pendant 发送打开请求。若未显示，请检查当前工作区和“包含子文件夹会话”设置。'
 }
