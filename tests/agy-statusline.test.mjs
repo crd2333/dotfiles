@@ -210,6 +210,35 @@ test('shows the closest model-group quota next to cost and colors by remaining f
   } }).includes('\x1b[91m7d/98.9%\x1b[0m'));
 });
 
+test('uses the AGY quota bucket over model guesses and local tie-breaking without narrowing snapshots', (t) => {
+  const home = tempHome(t);
+  const quota = {
+    'gemini-5h': { remaining_fraction: 0.25 },
+    'gemini-weekly': { remaining_fraction: 0.25 },
+    '3p-weekly': { remaining_fraction: 0.01 },
+  };
+  const model = { display_name: 'Gemini 4 Neon', quota_bucket: 'gemini-5h' };
+  assert.match(render(usage, 150, { home, model, quota }), /5h\/25\.0%/);
+  model.quota_bucket = '3p-weekly';
+  const line = render(usage, 150, { home, model, quota, ansi: true, env: { AGY_STATUSLINE_QUOTA_MODE: 'used' } });
+  assert.ok(line.includes('\x1b[91m7d/99.0%\x1b[0m'));
+  const snapshot = JSON.parse(readFileSync(join(stateDir(home), 'quota-snapshots.jsonl'), 'utf8'));
+  assert.deepEqual(Object.keys(snapshot.buckets).sort(), Object.keys(quota).sort());
+});
+
+test('falls back when the AGY quota bucket is absent, stale, disabled, or missing a fraction', () => {
+  const quota = {
+    'gemini-5h': { remaining_fraction: 0.25 },
+    'gemini-weekly': { remaining_fraction: 0.25 },
+    '3p-5h': { disabled: true, remaining_fraction: 0 },
+    '3p-weekly': { remaining_amount: 5 },
+  };
+  for (const quota_bucket of [undefined, 'stale', '3p-5h', '3p-weekly']) {
+    const model = { id: 'gemini-4-neon', quota_bucket };
+    assert.match(render(usage, 150, { model, quota, env: { AGY_STATUSLINE_NO_SNAPSHOT: '1' } }), /7d\/25\.0%/);
+  }
+});
+
 test('uses local quota mode, thresholds, model aliases, and snapshot policy unless the environment overrides them', (t) => {
   const home = tempHome(t);
   const state = stateDir(home);

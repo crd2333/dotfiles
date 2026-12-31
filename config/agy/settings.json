@@ -11,6 +11,8 @@
   "runningLightSpeed": "fast",
   "showFeedbackSurvey": false,
   "showTips": false,
+  "altScreenMode": "never",
+  "clearScrollbackOnResize": false,
   "statusLine": {
     "type": "command",
     "command": "node \"${HOME_POSIX}/.gemini/antigravity-cli/statusline.mjs\"",

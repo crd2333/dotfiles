@@ -682,25 +682,25 @@ export function extractQuotaBuckets(quota) {
   return out;
 }
 
-export function selectTightestQuota(quota, model, config = BASE_CONFIG, { mode = config.statusline.quotaMode } = {}) {
-  const usable = extractQuotaBuckets(quota).filter((b) => b.window === '5h' || b.window === '7d');
-  if (usable.length === 0) return null;
+function inferQuotaBucket(usable, model, config) {
   const modelText = [model?.display_name, model?.id].filter((name) => typeof name === 'string' && name)
     .map((name) => canonicalModelName(name, config)).join(' ');
   const desiredGroup = modelText ? modelGroupOf(modelText) : null;
-  const matching = desiredGroup ? usable.filter((b) => b.group === desiredGroup) : usable;
-  const pool = matching.length > 0 ? matching : usable;
+  const matching = usable.filter((b) => b.group === desiredGroup);
+  const pool = matching.length ? matching : usable;
+  return pool.reduce((best, item) => {
+    if (Math.abs(item.rem - best.rem) > 1e-6) return item.rem < best.rem ? item : best;
+    // On ties prefer the longer recovery window, or 5h for untouched quotas.
+    const preferred = item.rem < 0.9999 ? '7d' : '5h';
+    return item.window === preferred && best.window !== preferred ? item : best;
+  });
+}
 
-  let chosen = pool[0];
-  for (const item of pool.slice(1)) {
-    if (item.rem < chosen.rem - 1e-6) {
-      chosen = item;
-    } else if (Math.abs(item.rem - chosen.rem) <= 1e-6) {
-      // On ties: if already consuming (<100% left), 7d is tighter/longer to recover; if untouched (100%), prefer 5h.
-      if (item.rem < 0.9999 && item.window === '7d' && chosen.window !== '7d') chosen = item;
-      else if (item.rem >= 0.9999 && item.window === '5h' && chosen.window !== '5h') chosen = item;
-    }
-  }
+export function selectTightestQuota(quota, model, config = BASE_CONFIG, { mode = config.statusline.quotaMode } = {}) {
+  const usable = extractQuotaBuckets(quota).filter((b) => b.window === '5h' || b.window === '7d');
+  if (!usable.length) return null;
+  // AGY 1.6.5+ resolves the active model (including Orchestrator's planner) and reset-time ties.
+  const chosen = usable.find((b) => b.key === model?.quota_bucket) ?? inferQuotaBucket(usable, model, config);
   const { criticalRemainingPct, warnRemainingPct } = config.statusline;
   const pct = mode === 'used' ? (1 - chosen.rem) * 100 : chosen.rem * 100;
   const color = chosen.rem <= criticalRemainingPct / 100 ? '91' : chosen.rem <= warnRemainingPct / 100 ? '33' : '90';
